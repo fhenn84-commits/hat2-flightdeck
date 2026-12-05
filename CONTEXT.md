@@ -1,0 +1,164 @@
+# CONTEXT.md – HAT 2 Flightdeck (à lire en premier pour reprendre le projet)
+
+Ce fichier résume tout ce qu'il faut savoir pour reprendre le projet dans une nouvelle
+conversation sans relire l'historique. **À mettre à jour après chaque grosse étape.**
+
+## 1. Objectif
+
+Faire fonctionner le **HAT 2** (chapeau chinois) du stick **Turtle Beach VelocityOne Flightdeck**
+sous Linux : le système ne le voit pas, il faut lire le flux USB brut (`hidraw`) et le
+transformer en **raccourcis clavier** (clic court / clic long) qui pilotent le pilote
+automatique de **MSFS 2020** (Steam / Proton).
+
+## 2. Façon de travailler avec l'utilisateur (important)
+
+- Il a **peu de connaissances en code** : s'adresser à lui comme à un débutant.
+- Pour les tâches techniques guidées : **une seule étape à la fois**, sans lister toutes
+  les étapes d'un coup ; il répond avec des captures d'écran ou le texte du terminal.
+- Pour chaque outil à utiliser : dire **où le télécharger et comment l'installer sous Linux**.
+- Son crédit d'utilisation est limité : éviter les allers-retours inutiles, regrouper les
+  modifications, livrer des fichiers complets prêts à remplacer.
+- Réponses en **français**.
+- Il enregistre son travail avec : `git add .` / `git commit -m "..."` / `git push`.
+
+## 3. Environnement
+
+- Linux Mint 22.3 (Cinnamon, X11), portable Acer Nitro AN515-58, pilote NVIDIA officiel.
+- Stick : USB `10f5:7084` ; throttle : USB `10f5:7085`.
+- MSFS 2020 via Steam, Proton 9.0 (Beta). Le programme du jeu est `FlightSimulator.exe`.
+- Dossier d'installation local : `~/HAT2` (les deux fichiers Python ensemble).
+- Réglages : `~/.config/hat2-pa/mapping.json` ; journal : `~/.cache/hat2-pa.log`.
+- Compte GitHub : `fhenn84-commits` (dépôt prévu : `hat2-flightdeck`).
+- Environnement de Claude (sandbox) : **ni GTK ni python3-evdev** → la fenêtre graphique
+  ne peut pas y être lancée. On teste la logique avec des bouchons (faux `gi`, faux `evdev`,
+  faux stick via un FIFO `mkfifo`) ; **la fenêtre doit être validée par l'utilisateur**.
+
+## 4. Contraintes cruciales (retour d'expérience)
+
+1. **Jamais de script root/sudo au démarrage** (systemd, règle udev `RUN+=`) : un accès
+   exclusif précoce sur le port hidraw a déjà fait disjoncter le stick (blackout) ou l'a rendu
+   invisible pour Proton/MSFS. Le noyau doit initialiser le stick normalement.
+2. Le script tourne **dans la session graphique de l'utilisateur**, hidraw en **lecture seule**
+   non bloquante, sans écriture ni `grab`.
+3. Permissions via une règle udev épurée : groupe dédié `flightstick` (voir §8).
+4. Les raccourcis doivent pouvoir changer **en plein vol** sans désactiver le stick.
+
+## 5. Découvertes techniques
+
+- Le HAT 2 n'apparaît que sur hidraw. Le stick expose **deux nodes** (`input0`, `input1`) ;
+  le HAT 2 est sur **`input0`** (`PHYS_HINT = "input0"`), identifié avec `--probe`.
+- Reports de **55 octets** (pas 64 comme le premier scanneur le laissait croire).
+  **Octet 18** : 0 = repos, 1 = haut, 5 = bas, 7 = gauche, 3 = droite (diagonales ignorées).
+- Bouton **B9** : même report (`input0`), **octet 21, bit 1** (valeur 1 = enfoncé).
+- Règle udev `TAG+="uaccess"` : lue mais l'ACL n'était **pas appliquée** sur les hidraw
+  (cause non élucidée) → solution retenue : `GROUP="flightstick", MODE="0660"`.
+  (`uaccess` fonctionne pour `/dev/uinput`.)
+- **Timing des touches** : MSFS ne lit le clavier qu'une fois par image. Appuyer Ctrl+N en
+  30 ms simultanément donnait parfois « N » seul. Solution : modificateurs enfoncés d'abord,
+  pause `MOD_DELAY_S = 0.06`, touche tenue `HOLD_S = 0.12`, modificateurs relâchés en dernier.
+- Les touches sont enregistrées par **position physique** (code evdev = code GTK − 8 sous X11).
+  Sur un clavier AZERTY, la touche marquée A s'appelle « Q » côté evdev ; l'affichage de la
+  fenêtre est corrigé via la disposition active (`Gdk.Keymap`), l'envoi reste identique.
+- Le clavier du portable n'a pas de touche Fin dédiée (capture « Pavé num. 1 ») → liste de
+  touches à choisir (`KEY_CHOICES`) et affichage « PAVÉ NUM. n ».
+- `uinput` : toutes les touches (codes 1 à 248) sont déclarées dès le départ pour qu'un
+  raccourci ajouté plus tard fonctionne sans recréer le clavier virtuel.
+- **MSFS 2020 n'a pas de commande VNAV** assignable (bug connu depuis 2020) ; `Toggle FLC`
+  existe. L'utilisateur a renoncé au VNAV.
+- Détection du jeu : on compare le **nom exact du programme** (dernier élément du chemin,
+  casse ignorée) dans `/proc/*/cmdline`, jamais une simple sous-chaîne (faux positifs avec
+  `grep`, `bash -c "…"`). Même principe pour reconnaître le script lui-même.
+- Un processus `sh -c 'sleep N && exec python3 …'` (entrée de démarrage automatique en attente)
+  est reconnu par sa forme exacte, pour pouvoir être arrêté avant qu'il ne démarre.
+- `pkexec` (fenêtre de mot de passe graphique) exécute l'étape système ; code retour 126/127 =
+  authentification annulée/refusée.
+- Cinnamon : icône de zone de notification via **XApp.StatusIcon** (repli : `Gtk.StatusIcon`) ;
+  clic gauche = signal `activate`, clic droit = menu secondaire.
+- `gi.require_version("Gdk", "3.0")` obligatoire (sinon Gdk 4 est chargé et plante).
+
+## 6. Architecture
+
+### `hat2_pa.py` (le script, aucune dépendance GTK)
+- Constantes matériel en haut : `VENDOR_ID`, `PRODUCT_ID`, `PHYS_HINT`, `REPORT_SIZE`,
+  `HAT_INDEX`, timings, `CONFIG_PATH`.
+- `Config` : lit `mapping.json`, **recharge tout seul** si le fichier change (au plus 1 s) ;
+  un fichier invalide ou une touche inconnue → on garde les anciens raccourcis.
+- `run()` : `select` sur le node hidraw ; machine à états court/long ; `layer_is_on()` lit B9 ;
+  la couche est **figée au moment de l'appui** sur le HAT ; `send()` n'envoie que si le jeu est
+  détecté (`game_running`, revérifié toutes les 2 s).
+- `fire()` : envoi des touches avec le timing ci-dessus.
+- Modes : `--list`, `--probe`, `--buttons`, `--dry`, `--path`, `--config`.
+
+### `hat2_pa_config.py` (fenêtre unique, GTK 3)
+- Réglages : `default_data` / `load` / `save` (écriture atomique) / `check_settings_file`.
+- Onglet **Raccourcis** : capture par `key-press-event` (`hardware_keycode - 8`), `pick_from_list`,
+  `key_label` / `pretty` (affichage), deux tableaux (normal / « B9 maintenu »), cases : couche B9,
+  inversion de B9, filtre « MSFS lancé », seuil de clic long.
+- Onglet **Script** : `script_pids`, `start`, `stop` (SIGTERM puis SIGKILL), démarrage automatique
+  (`set_autostart` écrit **deux** fichiers : script + icône), case « Afficher l'icône… ».
+- Onglet **Installation** : `ROOT_SCRIPT` exécuté **une seule fois** via `pkexec` (installe
+  python3-evdev, python3-gi, gir1.2-gtk-3.0 ; module uinput ; groupe `flightstick` ; règle udev) ;
+  puis étape « utilisateur » (démarrage automatique + icône du bureau) ; liste de vérifications
+  (`install_checks`) ; export / import des réglages.
+- `Tray` (icône) et `HatApp` (`Gtk.Application`, **instance unique** : relancer = ré-afficher la
+  fenêtre ; fermer la fenêtre = la cacher ; le programme se ferme seul 20 s après si aucun
+  script actif et pas de fenêtre).
+- **Réparation automatique des chemins** au lancement (démarrage automatique et icône du bureau
+  si le dossier a été déplacé).
+- `evdev` importé de façon optionnelle (la fenêtre s'ouvre même sans, pour pouvoir l'installer).
+
+## 7. Format de `~/.config/hat2-pa/mapping.json`
+
+```json
+{
+  "long_press_s": 0.4,
+  "layer": {"enabled": false, "byte": 21, "mask": 1, "pressed_when_set": true},
+  "game_filter": {"enabled": true, "process": "FlightSimulator.exe"},
+  "tray_icon": {"enabled": true},
+  "mapping":       {"1": {"short": "ctrl+z", "long": ""}, "5": {...}, "7": {...}, "3": {...}},
+  "mapping_layer": {"1": {"short": "", "long": ""},       "5": {...}, "7": {...}, "3": {...}}
+}
+```
+Directions : 1 haut, 5 bas, 7 gauche, 3 droite. Combos : `ctrl+shift+z`, `kp1`, `end`, `f5`…
+(noms evdev sans `KEY_`, en minuscules). `tray_icon` n'est lu que par la fenêtre.
+
+## 8. Déploiement (ce que fait l'installation)
+
+- Règle `/etc/udev/rules.d/70-flightdeck-hat2.rules` :
+  `KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", TAG+="uaccess"` et
+  `SUBSYSTEM=="hidraw", ATTRS{idVendor}=="10f5", ATTRS{idProduct}=="7084", GROUP="flightstick", MODE="0660"`.
+- `/etc/modules-load.d/uinput.conf`, groupe `flightstick` (l'utilisateur y est ajouté ; reconnexion
+  de session + rebranchement du stick nécessaires).
+- `~/.config/autostart/hat2-pa.desktop` (script, `sleep 8`) et `hat2-pa-tray.desktop`
+  (icône, `sleep 10`, option `--tray`) ; icône du bureau `hat2-config.desktop`.
+- Procédure complète : `REINSTALLATION_HAT2.txt`.
+
+## 9. État actuel
+
+**Validé en conditions réelles par l'utilisateur :** lecture du HAT 2 (clics courts/longs),
+envoi des touches dans un éditeur et dans MSFS, timing des modificateurs, couche B9,
+filtre « MSFS lancé », fenêtre de réglage (raccourcis, liste de touches, affichage AZERTY),
+contrôle du script, démarrage automatique, icône de la barre des tâches, déplacement dans
+`~/HAT2` avec réparation des chemins.
+
+**Ajouté mais pas encore confirmé :** la case « Afficher l'icône dans la barre des tâches »
+(onglet Script) ; le bouton « Tout installer / réparer » ; export / import des réglages ;
+une réinstallation complète sur un Linux neuf.
+
+## 10. Reste à faire / idées
+
+- Confirmer les points ci-dessus.
+- **X-Plane 12** (Steam, version Linux native) : prévu plus tard ; il faudra trouver le nom du
+  processus du jeu (`pgrep -af`) et sans doute des jeux de raccourcis par jeu (profils).
+- Autres idées possibles : couches avec d'autres boutons ; support d'un autre stick (valeurs
+  matérielles en dur) ; licence du dépôt.
+
+## 11. Reprendre dans une nouvelle conversation
+
+1. Donner à Claude le lien brut de ce fichier :
+   `https://raw.githubusercontent.com/fhenn84-commits/hat2-flightdeck/main/CONTEXT.md`
+   (ou coller son contenu).
+2. Si une modification du code est demandée, coller le fichier concerné (`hat2_pa.py` ou
+   `hat2_pa_config.py`) : Claude renverra des fichiers complets prêts à remplacer dans `~/HAT2`.
+3. Après la modification : tester, puis `git add .` / `git commit -m "…"` / `git push`, et mettre à
+   jour ce fichier si l'état a changé.

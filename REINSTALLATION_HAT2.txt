@@ -1,0 +1,296 @@
+===========================================================================
+  RÉINSTALLATION COMPLÈTE DE L'OUTIL HAT 2
+  Turtle Beach VelocityOne Flightdeck (stick) -> Linux Mint -> MSFS 2020
+===========================================================================
+
+Cet outil permet au « chapeau chinois » HAT 2 du stick (invisible pour le
+système classique) de déclencher des raccourcis clavier dans MSFS 2020
+(Steam / Proton). Il se compose de DEUX fichiers, rangés dans un dossier
+dédié :
+
+  ~/HAT2/hat2_pa.py          Le script qui lit le HAT 2 en arrière-plan.
+  ~/HAT2/hat2_pa_config.py   La fenêtre de réglage : raccourcis, contrôle
+                             du script (démarrer/arrêter), installation.
+
+Et d'un fichier de réglages, créé automatiquement :
+
+  ~/.config/hat2-pa/mapping.json   Vos raccourcis (normal et « B9 maintenu »).
+
+Le signe ~ veut dire « votre dossier personnel » (par exemple /home/franck).
+Le dossier s'appelle ici « HAT2 » ; vous pouvez choisir un autre nom : il
+suffit alors de le remplacer partout dans ce document. Les DEUX fichiers
+doivent toujours rester ensemble dans le même dossier.
+
+
+---------------------------------------------------------------------------
+ ÉTAPE 0 – AVANT de réinstaller Linux : SAUVEGARDER
+---------------------------------------------------------------------------
+Copiez sur une clé USB ou un disque externe :
+
+  1. Le dossier ~/HAT2 en entier (il contient les deux fichiers de l'outil
+     et, si vous l'y avez mis, ce document).
+  2. Vos réglages : ouvrez la fenêtre HAT 2 > onglet « Installation » >
+     « Exporter mes réglages… » et enregistrez le fichier sur la clé.
+     (Autre méthode : copier ~/.config/hat2-pa/mapping.json ; le dossier
+      .config est caché : dans le gestionnaire de fichiers, appuyez sur
+      Ctrl+H pour afficher les fichiers cachés.)
+  3. Ce fichier-ci (REINSTALLATION_HAT2.txt), s'il n'est pas dans ~/HAT2.
+
+
+---------------------------------------------------------------------------
+ ÉTAPE 1 – Réinstaller Linux Mint (si nécessaire)
+---------------------------------------------------------------------------
+  Où télécharger : https://linuxmint.com/download.php
+  Version utilisée : Linux Mint 22.3 « Cinnamon » (64 bits).
+
+  Préparer la clé USB (4 Go minimum) :
+    - Sous Linux Mint : menu > « Écrivain de clé USB » (installé d'office),
+      choisir l'image ISO téléchargée et la clé, puis « Écrire ».
+    - Sous Windows : balenaEtcher, https://etcher.balena.io
+      (télécharger l'installeur, l'ouvrir, choisir l'ISO puis la clé).
+
+  Installer : démarrer le PC sur la clé (touche de démarrage au lancement,
+  souvent F2, F12 ou Échap), puis double-cliquer sur « Install Linux Mint ».
+
+  Pour retrouver exactement le même nom d'utilisateur qu'avant
+  (franck), reprenez-le pendant l'installation.
+
+
+---------------------------------------------------------------------------
+ ÉTAPE 2 – Mettre à jour le système et installer le pilote NVIDIA
+---------------------------------------------------------------------------
+  Mises à jour : ouvrir un terminal (Ctrl+Alt+T) et taper :
+
+      sudo apt update && sudo apt upgrade
+
+  Pilote NVIDIA (carte graphique) :
+    - Menu > « Gestionnaire de pilotes » (installé d'office), choisir le
+      pilote recommandé NVIDIA, « Appliquer les changements », redémarrer.
+
+
+---------------------------------------------------------------------------
+ ÉTAPE 3 – Steam, Proton et MSFS 2020
+---------------------------------------------------------------------------
+  Steam :
+    - Menu > « Gestionnaire de logiciels » > chercher « Steam » > Installer.
+      OU, dans un terminal :   sudo apt install steam-installer
+    - Autre source : https://store.steampowered.com (bouton « Installer
+      Steam », fichier .deb à ouvrir avec le gestionnaire de paquets).
+
+  Proton (la couche qui fait tourner les jeux Windows) :
+    - Il est fourni par Steam. Dans Steam : Steam > Paramètres >
+      Compatibilité > cocher « Activer Steam Play pour tous les autres
+      titres ».
+    - Pour MSFS 2020, choisir Proton 9.0 (Beta) dans les propriétés du jeu
+      (clic droit > Propriétés > Compatibilité).
+
+  Puis installer Microsoft Flight Simulator depuis votre bibliothèque Steam.
+
+
+---------------------------------------------------------------------------
+ ÉTAPE 4 – Remettre le dossier de l'outil
+---------------------------------------------------------------------------
+  Dans un terminal, créer le dossier :
+
+      mkdir -p ~/HAT2
+
+  Puis copier dedans, depuis votre sauvegarde, les deux fichiers :
+
+      hat2_pa.py
+      hat2_pa_config.py
+
+  (Tout le dossier HAT2 de la sauvegarde peut aussi être simplement copié
+   dans votre dossier personnel.)
+
+
+---------------------------------------------------------------------------
+ ÉTAPE 5 – Lancer la fenêtre HAT 2
+---------------------------------------------------------------------------
+  Dans un terminal :
+
+      python3 ~/HAT2/hat2_pa_config.py
+
+  - Python 3 est installé d'office avec Linux Mint.
+  - Si une erreur parle de « gi » ou de « Gtk », installer :
+        sudo apt install python3-gi gir1.2-gtk-3.0
+  - Si python3-evdev manque, la fenêtre s'ouvre quand même : c'est
+    l'étape suivante qui l'installe.
+
+
+---------------------------------------------------------------------------
+ ÉTAPE 6 – Installer les composants (méthode simple : en un clic)
+---------------------------------------------------------------------------
+  Dans la fenêtre : onglet « Installation » > bouton
+  « Tout installer / réparer (mot de passe demandé) ».
+
+  Ce bouton fait, UNE SEULE FOIS (jamais au démarrage de l'ordinateur) :
+    - installe python3-evdev, python3-gi et gir1.2-gtk-3.0 ;
+    - charge le module « uinput » (clavier virtuel) et le garde au démarrage ;
+    - crée le groupe « flightstick » et vous y ajoute ;
+    - écrit la règle d'accès du stick (fichier
+      /etc/udev/rules.d/70-flightdeck-hat2.rules) ;
+    - puis, pour vous : active le lancement automatique à l'ouverture de
+      session (le script ET son icône de la zone de notification) et crée
+      l'icône « Raccourcis HAT 2 » sur le bureau. Ces éléments pointent
+      vers le dossier d'où vous avez lancé la fenêtre (~/HAT2).
+
+  Un mot de passe administrateur est demandé dans une petite fenêtre.
+  Une connexion Internet est nécessaire (téléchargement de python3-evdev).
+  Si le bouton affiche une erreur à propos de « pkexec » :
+        sudo apt install pkexec
+
+  ---- Méthode manuelle (si la fenêtre ne s'ouvre vraiment pas) ----
+  Dans un terminal, taper (remplacer franck par votre nom d'utilisateur) :
+
+      sudo apt install python3-evdev python3-gi gir1.2-gtk-3.0
+      sudo modprobe uinput
+      echo uinput | sudo tee /etc/modules-load.d/uinput.conf
+      sudo groupadd -f flightstick
+      sudo usermod -aG flightstick franck
+      sudo tee /etc/udev/rules.d/70-flightdeck-hat2.rules <<'EOF'
+      KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", TAG+="uaccess"
+      SUBSYSTEM=="hidraw", ATTRS{idVendor}=="10f5", ATTRS{idProduct}=="7084", GROUP="flightstick", MODE="0660"
+      EOF
+      sudo udevadm control --reload
+      sudo udevadm trigger --subsystem-match=misc --action=change
+
+  (Dans la commande « tee », les deux lignes KERNEL... et SUBSYSTEM... sont
+   le contenu du fichier : les coller SANS espaces au début.)
+
+
+---------------------------------------------------------------------------
+ ÉTAPE 7 – Fermer la session, rebrancher le stick
+---------------------------------------------------------------------------
+  1. Fermer la session (menu > Déconnexion) puis la rouvrir : indispensable
+     pour que votre compte rejoigne le groupe « flightstick ».
+  2. Débrancher le stick (câble USB), attendre 3 secondes, le rebrancher.
+  3. Rouvrir la fenêtre (icône du bureau, ou « python3 ~/HAT2/hat2_pa_config.py »)
+     > onglet « Installation » : toutes les lignes doivent afficher une
+     coche verte.
+
+
+---------------------------------------------------------------------------
+ ÉTAPE 8 – Remettre vos raccourcis
+---------------------------------------------------------------------------
+  Fenêtre HAT 2 > onglet « Installation » > « Importer des réglages… » >
+  choisir la sauvegarde (hat2-reglages.json ou mapping.json).
+
+  OU copier à la main le fichier mapping.json vers :
+      ~/.config/hat2-pa/mapping.json
+  (créer le dossier s'il n'existe pas :  mkdir -p ~/.config/hat2-pa).
+
+
+---------------------------------------------------------------------------
+ ÉTAPE 9 – Démarrer le script et tester
+---------------------------------------------------------------------------
+  1. Fenêtre HAT 2 > onglet « Script » > « Démarrer ». Le voyant passe au
+     vert. (Après la prochaine connexion, il démarrera tout seul si le
+     lancement automatique est activé.)
+  2. Test sans rien envoyer (dans un terminal, après avoir ARRÊTÉ le script
+     depuis la fenêtre) :
+         python3 ~/HAT2/hat2_pa.py --dry
+     Faire un clic sur le HAT 2 : des lignes « COURT » / « LONG » doivent
+     s'afficher. Maintenir B9 : « B9 : ENFONCÉ ». Arrêter avec Ctrl+C.
+  3. Redémarrer le script (onglet « Script »), lancer MSFS 2020 et vérifier
+     en vol. Les touches ne sont envoyées que si MSFS 2020 est lancé.
+  4. Tant que le script tourne, une icône (manette) apparaît dans la zone de
+     notification de la barre des tâches, près de l'horloge : un clic
+     ouvre la fenêtre HAT 2, un clic droit propose d'ouvrir la fenêtre,
+     d'arrêter le script ou de quitter. Elle disparaît quand le script
+     s'arrête. Pour ne plus la voir du tout : fenêtre HAT 2 > onglet
+     « Script » > décocher « Afficher l'icône dans la barre des tâches
+     quand le script tourne » (le script continue de fonctionner).
+
+
+---------------------------------------------------------------------------
+ DÉPLACER LE DOSSIER PLUS TARD
+---------------------------------------------------------------------------
+  Si vous déplacez ou renommez le dossier HAT2 :
+    1. Arrêter le script et l'icône :
+           pkill -f hat2_pa_config.py; pkill -f hat2_pa.py
+    2. Déplacer le dossier (les deux fichiers ensemble).
+    3. Lancer une fois la fenêtre depuis le nouvel emplacement :
+           python3 ~/NOUVEAU_DOSSIER/hat2_pa_config.py
+       Le démarrage automatique et l'icône du bureau sont alors réparés tout
+       seuls. Vos raccourcis (~/.config/hat2-pa/mapping.json) ne bougent pas.
+  Vérification possible :
+      grep -h Exec ~/.config/autostart/hat2-pa.desktop \
+          ~/.config/autostart/hat2-pa-tray.desktop \
+          "$(xdg-user-dir DESKTOP)/hat2-config.desktop"
+  (les trois lignes doivent contenir le nouveau chemin).
+
+
+---------------------------------------------------------------------------
+ VALEURS DE RÉFÉRENCE (si le stick ou la configuration change)
+---------------------------------------------------------------------------
+  Stick                  USB 10f5:7084    Throttle : 10f5:7085
+  Commande utile         lsusb            (liste des appareils USB)
+  Nodes du stick         python3 ~/HAT2/hat2_pa.py --list
+  HAT 2                  interface « input0 » du stick (PHYS_HINT),
+                         reports de 55 octets (REPORT_SIZE),
+                         octet 18 (HAT_INDEX) :
+                         0 = repos, 1 = haut, 5 = bas, 7 = gauche, 3 = droite
+  Bouton B9              même report, octet 21, bit 1
+  MSFS 2020 (processus)  FlightSimulator.exe  (filtre « jeu lancé »)
+  Dossier de l'outil     ~/HAT2   (hat2_pa.py + hat2_pa_config.py)
+  Réglages               ~/.config/hat2-pa/mapping.json
+  Journal du script      ~/.cache/hat2-pa.log
+  Lancement auto         ~/.config/autostart/hat2-pa.desktop (script)
+                         ~/.config/autostart/hat2-pa-tray.desktop (icône)
+  Icône du bureau        hat2-config.desktop (dossier Bureau)
+
+  Si le stick était remplacé ou si les valeurs changeaient, modifier les
+  réglages en haut de ~/HAT2/hat2_pa.py (VENDOR_ID, PRODUCT_ID, PHYS_HINT,
+  REPORT_SIZE, HAT_INDEX) en s'aidant de :
+      python3 ~/HAT2/hat2_pa.py --list      (trouver les nodes)
+      python3 ~/HAT2/hat2_pa.py --probe     (voir quel node bouge avec le HAT 2)
+      python3 ~/HAT2/hat2_pa.py --buttons   (trouver où se cache un bouton)
+  Et dans la règle udev (étape 6), idVendor et idProduct.
+
+
+---------------------------------------------------------------------------
+ DÉPANNAGE
+---------------------------------------------------------------------------
+  « Accès refusé à /dev/hidrawN »
+      Se déconnecter/reconnecter, rebrancher le stick, vérifier la règle
+      udev et que la commande « groups » affiche « flightstick ».
+  « Accès refusé à /dev/uinput »
+      Vérifier que le module est chargé :   ls /dev/uinput
+      et refaire l'étape 6.
+  Le script ne fait rien dans MSFS
+      Regarder le journal :   cat ~/.cache/hat2-pa.log
+      « Jeu non lancé » = MSFS non détecté. Avec MSFS lancé, la commande
+      « pgrep -af FlightSimulator.exe » doit afficher une ligne.
+  L'icône n'apparaît pas dans la barre des tâches
+      Vérifier d'abord que le script tourne (onglet « Script », voyant vert)
+      et que la case « Afficher l'icône dans la barre des tâches » de cet
+      onglet est bien cochée.
+      Puis vérifier que le tableau de bord contient la zone de notification :
+      clic droit sur le tableau de bord > « Applets » > ajouter « XApp Status
+      Applet » (zone de notification) si elle manque.
+      Si l'icône manque après une connexion, ouvrir la fenêtre avec l'icône
+      du bureau : le programme se relance avec son icône.
+  Le script ou l'icône ne démarrent plus à la connexion
+      Le dossier a peut-être été déplacé : voir « Déplacer le dossier plus
+      tard » ci-dessus.
+  Une touche n'est pas celle attendue
+      Utiliser « Choisir dans une liste… » dans la fenêtre de raccourcis
+      (touches absentes du clavier du portable : Fin, Début, Page haut/bas...).
+  Raccourcis avec Ctrl « erratiques » en jeu
+      Les temps d'appui sont réglés en haut de hat2_pa.py (MOD_DELAY_S et
+      HOLD_S) : les allonger légèrement.
+
+
+---------------------------------------------------------------------------
+ RÈGLES DE SÉCURITÉ À RESPECTER (apprises à la dure)
+---------------------------------------------------------------------------
+  - NE JAMAIS lancer de script en root (sudo) au démarrage de l'ordinateur,
+    ni via systemd, ni via une règle udev « RUN+= » : cela a déjà provoqué
+    des extinctions du stick (blackout) ou l'a rendu invisible pour
+    Proton/MSFS.
+  - Le script tourne uniquement dans la session de l'utilisateur, ouvre le
+    stick en lecture seule et ne l'écrit jamais.
+  - Le droit d'accès au stick est donné par un groupe dédié (flightstick),
+    et non en ouvrant tous les périphériques d'entrée.
+
+===========================================================================
