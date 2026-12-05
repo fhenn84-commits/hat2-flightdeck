@@ -20,6 +20,13 @@ simulateur et détection automatique du simulateur lancé.
 - Son crédit d'utilisation est limité : éviter les allers-retours inutiles, regrouper les
   modifications, livrer des fichiers complets prêts à remplacer.
 - Réponses en **français**.
+- **Règle bilingue (obligatoire) : tout nouvel ajout au projet doit exister en français ET en
+  anglais** (outil diffusé sur flightsim.to). Concrètement :
+  - chaque nouveau texte affiché (fenêtre, menu, icône, messages du script, fichiers .desktop)
+    est entouré de `_()` et sa traduction est ajoutée dans la table `EN` de `hat2_i18n.py`
+    (voir §6) ; tester les deux langues (`HAT2_LANG=en` / `HAT2_LANG=fr`) ;
+  - toute nouvelle documentation destinée aux utilisateurs (README, notes d'installation…)
+    a sa version anglaise ; une doc existante modifiée l'est dans les deux langues.
 - Il enregistre son travail avec : `git add .` / `git commit -m "..."` / `git push`.
 
 ## 3. Environnement
