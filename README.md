@@ -2,7 +2,7 @@
 
 Outil Linux qui permet au « chapeau chinois » **HAT 2** du stick
 **Turtle Beach VelocityOne Flightdeck** de déclencher des raccourcis clavier,
-par exemple pour piloter le pilote automatique de **Microsoft Flight Simulator 2020**
+par exemple pour piloter le pilote automatique de **Microsoft Flight Simulator 2020 et 2024**
 (Steam / Proton).
 
 Sous Linux, ce HAT n'est pas vu par la couche joystick classique (evdev/joydev) :
@@ -18,8 +18,10 @@ et le traduit en touches de clavier virtuelles (`uinput`).
 - **Clics courts et longs** (seuil réglable, 0,4 s par défaut) sur les 4 directions du HAT 2.
 - **Couche « B9 maintenu »** : tant que le bouton B9 est maintenu, le HAT 2 utilise un autre jeu
   de raccourcis (8 actions de plus).
-- **Touches envoyées seulement quand MSFS 2020 est lancé** (détection du processus
-  `FlightSimulator.exe`), pour ne pas gêner un autre jeu.
+- **Un jeu de raccourcis par simulateur** (MSFS 2020 et MSFS 2024) : le simulateur lancé est
+  détecté tout seul (`FlightSimulator.exe` / `FlightSimulator2024.exe`) ; aucune touche n'est
+  envoyée si aucun simulateur n'est lancé, pour ne pas gêner un autre jeu.
+- **Entrée dans le menu Mint** (catégorie Jeux) et icône correcte dans la liste des fenêtres.
 - **Fenêtre de réglage graphique** (GTK 3), trois onglets :
   - *Raccourcis* : on clique sur un bouton puis on appuie sur la combinaison voulue,
     ou on choisit dans une liste (Fin, Début, Page haut/bas, F1 à F24, pavé numérique…)

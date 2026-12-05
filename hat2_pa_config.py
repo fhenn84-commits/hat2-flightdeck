@@ -3,7 +3,8 @@
 HAT 2 – utilitaire unique (GTK3, Cinnamon / GNOME).
 
 Trois onglets :
-  - Raccourcis   : choix des touches (normal et « B9 maintenu »), seuil de clic long
+  - Raccourcis   : un onglet par simulateur (MSFS 2020, MSFS 2024), chacun avec ses touches
+                   (normal et « B9 maintenu ») ; le simulateur lancé est détecté tout seul
   - Script       : démarrer / arrêter / redémarrer hat2_pa.py, lancement automatique
   - Installation : (ré)installation sur un Linux neuf, sauvegarde des réglages
 
@@ -28,7 +29,17 @@ import time
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+
+# Nom du programme vu par le gestionnaire de fenêtres (WM_CLASS). Il DOIT être réglé avant
+# le chargement de Gtk : c'est grâce à lui que Cinnamon relie la fenêtre à l'entrée du menu
+# (StartupWMClass) et affiche la bonne icône dans la liste groupée des fenêtres.
+APP_ID = "fr.hat2.pa.config"
+from gi.repository import GLib  # noqa: E402
+GLib.set_prgname(APP_ID)
+GLib.set_application_name("HAT 2 Flightdeck")
+from gi.repository import Gdk  # noqa: E402
+Gdk.set_program_class(APP_ID)
+from gi.repository import Gio, Gtk  # noqa: E402
 
 try:                                        # sans python3-evdev, la fenêtre s'ouvre quand même
     from evdev import ecodes                # (pour pouvoir l'installer depuis l'onglet Installation)
@@ -44,6 +55,8 @@ AUTOSTART = os.path.expanduser("~/.config/autostart/hat2-pa.desktop")
 TRAY_AUTOSTART = os.path.expanduser("~/.config/autostart/hat2-pa-tray.desktop")
 TRAY_ICON_NAME = "input-gaming"
 DESKTOP_FILE_NAME = "hat2-config.desktop"
+# Entrée du menu Mint : porte le même nom que APP_ID pour que Cinnamon l'associe à la fenêtre.
+MENU_FILE = os.path.expanduser(f"~/.local/share/applications/{APP_ID}.desktop")
 OLD_DESKTOP_FILE_NAME = "hat2-controle.desktop"       # ancienne icône (utilitaire fusionné)
 
 USB_VENDOR = "10f5"                                    # Turtle Beach
@@ -54,6 +67,10 @@ MODULES_LOAD_PATH = "/etc/modules-load.d/uinput.conf"
 
 DIRECTIONS = [(1, "Haut"), (5, "Bas"), (7, "Gauche"), (3, "Droite")]
 MAPPINGS = [("mapping", "Normal"), ("mapping_layer", "B9 maintenu")]
+# Simulateurs : (clé dans mapping.json, nom affiché, programme du jeu sous Proton).
+# Doit rester identique à PROFILES dans hat2_pa.py.
+PROFILES = [("msfs2020", "MSFS 2020", "FlightSimulator.exe"),
+            ("msfs2024", "MSFS 2024", "FlightSimulator2024.exe")]
 
 # codes evdev des touches modificatrices (Ctrl, Maj, Alt, Alt Gr, Super : gauche/droite)
 MODIFIER_CODES = {29, 97, 42, 54, 56, 100, 125, 126}
@@ -112,10 +129,26 @@ def empty_mapping():
 def default_data():
     return {"long_press_s": 0.4,
             "layer": {"enabled": False, "byte": 21, "mask": 1, "pressed_when_set": True},
-            "game_filter": {"enabled": True, "process": "FlightSimulator.exe"},
+            "game_filter": {"enabled": True},
             "tray_icon": {"enabled": True},
-            "mapping": empty_mapping(),
-            "mapping_layer": empty_mapping()}
+            "profiles": {key: {"process": proc, "mapping": empty_mapping(),
+                               "mapping_layer": empty_mapping()}
+                         for key, _label, proc in PROFILES}}
+
+
+def saved_profile(saved, key):
+    """Réglages enregistrés d'un simulateur. Un ancien fichier (avant MSFS 2024) avait ses
+    raccourcis à la racine : ils deviennent automatiquement ceux de MSFS 2020."""
+    profiles = saved.get("profiles")
+    if isinstance(profiles, dict):
+        return profiles.get(key) or {}
+    if key == PROFILES[0][0]:
+        old = {"mapping": saved.get("mapping"), "mapping_layer": saved.get("mapping_layer")}
+        proc = (saved.get("game_filter") or {}).get("process")
+        if proc:
+            old["process"] = proc
+        return old
+    return {}
 
 
 def load():
@@ -127,17 +160,20 @@ def load():
         for key, value in (saved.get("layer") or {}).items():
             if key in data["layer"]:
                 data["layer"][key] = value
-        for key, value in (saved.get("game_filter") or {}).items():
-            if key in data["game_filter"]:
-                data["game_filter"][key] = value
+        if "enabled" in (saved.get("game_filter") or {}):
+            data["game_filter"]["enabled"] = bool(saved["game_filter"]["enabled"])
         for key, value in (saved.get("tray_icon") or {}).items():
             if key in data["tray_icon"]:
                 data["tray_icon"][key] = value
-        for mkey, _ in MAPPINGS:
-            for d, _n in DIRECTIONS:
-                entry = (saved.get(mkey) or {}).get(str(d), {})
-                data[mkey][str(d)] = {"short": entry.get("short", ""),
-                                      "long": entry.get("long", "")}
+        for pkey, _label, proc in PROFILES:
+            sp = saved_profile(saved, pkey)
+            target = data["profiles"][pkey]
+            target["process"] = str(sp.get("process") or proc)
+            for mkey, _ in MAPPINGS:
+                for d, _n in DIRECTIONS:
+                    entry = (sp.get(mkey) or {}).get(str(d), {})
+                    target[mkey][str(d)] = {"short": entry.get("short", ""),
+                                            "long": entry.get("long", "")}
     except (OSError, ValueError, TypeError, AttributeError):
         pass
     return data
@@ -147,7 +183,8 @@ def check_settings_file(path):
     """Vérifie qu'un fichier de réglages à importer est un JSON plausible."""
     with open(path, encoding="utf-8") as f:
         saved = json.load(f)
-    if not isinstance(saved, dict) or not isinstance(saved.get("mapping"), dict):
+    if not isinstance(saved, dict) or not (isinstance(saved.get("profiles"), dict)
+                                           or isinstance(saved.get("mapping"), dict)):
         raise ValueError("ce fichier ne ressemble pas à une sauvegarde de réglages du HAT 2")
     return saved
 
@@ -182,6 +219,30 @@ def pretty(text):
     parts = text.split("+")
     return " + ".join(p.upper() if p in ("ctrl", "shift", "alt", "super") else key_label(p)
                       for p in parts)
+
+
+def detect_game(profiles):
+    """Clé du simulateur lancé (ex. "msfs2024") ou None. Même règle que dans hat2_pa.py :
+    nom EXACT du programme (sans le dossier, casse ignorée) dans /proc/*/cmdline."""
+    wanted = {str(p.get("process", "")).lower(): key for key, p in profiles.items()
+              if p.get("process")}
+    found = set()
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/cmdline", "rb") as f:
+                args = f.read().lower().split(b"\0")
+        except OSError:
+            continue
+        for arg in args:
+            base = arg.decode("utf-8", "ignore").replace("\\", "/").rsplit("/", 1)[-1]
+            if base in wanted:
+                found.add(wanted[base])
+    for key, _label, _proc in PROFILES:
+        if key in found:
+            return key
+    return None
 
 
 # --------------------------------------------------------------------------
@@ -336,8 +397,49 @@ def desktop_launcher_content():
             "Name=Raccourcis HAT 2\n"
             "Comment=Raccourcis, contrôle du script et installation du HAT 2\n"
             f"Exec=python3 \"{CONFIG_GUI}\"\n"
-            "Icon=input-gaming\n"
+            f"Icon={TRAY_ICON_NAME}\n"
+            f"StartupWMClass={APP_ID}\n"
             "Terminal=false\n")
+
+
+def menu_entry_content():
+    """Entrée du menu Mint (catégorie Jeux). StartupWMClass relie la fenêtre à cette entrée :
+    c'est ce qui donne la bonne icône dans la liste groupée des fenêtres."""
+    return ("[Desktop Entry]\n"
+            "Type=Application\n"
+            "Name=HAT 2 Flightdeck\n"
+            "GenericName=Raccourcis du HAT 2\n"
+            "Comment=Raccourcis du HAT 2 (MSFS 2020 / 2024), contrôle du script et installation\n"
+            f"Exec=python3 \"{CONFIG_GUI}\"\n"
+            f"Icon={TRAY_ICON_NAME}\n"
+            f"StartupWMClass={APP_ID}\n"
+            "Terminal=false\n"
+            "Categories=Game;Simulation;\n"
+            "Keywords=HAT;joystick;Flightdeck;MSFS;Turtle Beach;\n")
+
+
+def menu_entry_up_to_date():
+    try:
+        with open(MENU_FILE, encoding="utf-8") as f:
+            return f.read() == menu_entry_content()
+    except OSError:
+        return False
+
+
+def create_menu_entry():
+    """Crée (ou répare) l'entrée du menu. Aucun mot de passe : fichier de l'utilisateur."""
+    os.makedirs(os.path.dirname(MENU_FILE), exist_ok=True)
+    tmp = MENU_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(menu_entry_content())
+    os.chmod(tmp, 0o755)
+    os.replace(tmp, MENU_FILE)
+    try:                     # demande au menu de se rafraîchir (facultatif)
+        subprocess.run(["update-desktop-database", os.path.dirname(MENU_FILE)],
+                       capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return MENU_FILE
 
 
 def desktop_launcher_up_to_date():
@@ -382,6 +484,7 @@ def install_checks():
         ("Règle udev du stick", os.path.exists(UDEV_RULE_PATH)),
         ("Lancement automatique à l'ouverture de session", autostart_enabled()),
         ("Icône sur le bureau", os.path.exists(os.path.join(desktop_dir(), DESKTOP_FILE_NAME))),
+        ("Entrée dans le menu (catégorie Jeux)", os.path.exists(MENU_FILE)),
     ]
 
 
@@ -391,6 +494,7 @@ def install_checks():
 class App(Gtk.Window):
     def __init__(self, on_tray_changed=None):
         super().__init__(title="HAT 2 – Raccourcis, script et installation")
+        self.set_icon_name(TRAY_ICON_NAME)
         self.on_tray_changed = on_tray_changed or (lambda enabled: None)
         self.set_border_width(12)
         self.set_resizable(False)
@@ -398,6 +502,7 @@ class App(Gtk.Window):
         self.buttons = {}
         self.children = []            # processus lancés par cette fenêtre (pour éviter les zombies)
         self.install_proc = None
+        self.detected = "?"           # simulateur détecté au dernier rafraîchissement
 
         top = Gtk.Notebook()
         self.add(top)
@@ -414,10 +519,27 @@ class App(Gtk.Window):
         vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         vbox.set_border_width(10)
 
-        notebook = Gtk.Notebook()
-        for mkey, title in MAPPINGS:
-            notebook.append_page(self.build_table(mkey), Gtk.Label(label=title))
-        vbox.pack_start(notebook, True, True, 0)
+        self.detected_label = Gtk.Label(xalign=0)
+        vbox.pack_start(self.detected_label, False, False, 0)
+
+        # un onglet par simulateur, chacun avec ses deux tableaux (normal / B9 maintenu)
+        self.sim_tabs = Gtk.Notebook()
+        for pkey, plabel, _proc in PROFILES:
+            page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            page.set_border_width(6)
+            inner = Gtk.Notebook()
+            for mkey, title in MAPPINGS:
+                inner.append_page(self.build_table(pkey, mkey), Gtk.Label(label=title))
+            page.pack_start(inner, True, True, 0)
+            for okey, olabel, _p in PROFILES:
+                if okey != pkey:
+                    copy = Gtk.Button(label=f"Copier ici les raccourcis de {olabel}")
+                    copy.set_tooltip_text(f"Remplace les raccourcis de {plabel} "
+                                          f"par ceux de {olabel} (normal et B9 maintenu)")
+                    copy.connect("clicked", self.on_copy_profile, okey, pkey)
+                    page.pack_start(copy, False, False, 0)
+            self.sim_tabs.append_page(page, Gtk.Label(label=plabel))
+        vbox.pack_start(self.sim_tabs, True, True, 0)
 
         self.layer_check = Gtk.CheckButton(
             label="Activer la couche : tant que B9 est maintenu, le HAT 2 utilise l'onglet « B9 maintenu »")
@@ -432,7 +554,7 @@ class App(Gtk.Window):
         vbox.pack_start(self.invert_check, False, False, 0)
 
         self.game_check = Gtk.CheckButton(
-            label="Envoyer les touches seulement quand MSFS 2020 est lancé")
+            label="Envoyer les touches seulement quand un simulateur (MSFS 2020 ou 2024) est lancé")
         self.game_check.set_active(bool(self.data["game_filter"]["enabled"]))
         self.game_check.connect("toggled", self.on_game_toggled)
         vbox.pack_start(self.game_check, False, False, 0)
@@ -450,7 +572,7 @@ class App(Gtk.Window):
         vbox.pack_start(self.status, False, False, 0)
         return vbox
 
-    def build_table(self, mkey):
+    def build_table(self, pkey, mkey):
         grid = Gtk.Grid(column_spacing=12, row_spacing=10)
         grid.set_border_width(10)
         for col, title in enumerate(("Direction", "Clic court", "Clic long (maintenu)")):
@@ -463,20 +585,20 @@ class App(Gtk.Window):
                 box = Gtk.Box(spacing=4)
                 btn = Gtk.Button()
                 btn.set_size_request(190, -1)
-                btn.connect("clicked", self.on_capture, mkey, d, kind)
+                btn.connect("clicked", self.on_capture, pkey, mkey, d, kind)
                 clear = Gtk.Button.new_from_icon_name("edit-clear-symbolic", Gtk.IconSize.BUTTON)
                 clear.set_tooltip_text("Effacer ce raccourci")
-                clear.connect("clicked", self.on_clear, mkey, d, kind)
+                clear.connect("clicked", self.on_clear, pkey, mkey, d, kind)
                 box.pack_start(btn, True, True, 0)
                 box.pack_start(clear, False, False, 0)
                 grid.attach(box, col, row, 1, 1)
-                self.buttons[(mkey, d, kind)] = btn
+                self.buttons[(pkey, mkey, d, kind)] = btn
         return grid
 
     def refresh(self):
         """Réaffiche les raccourcis."""
-        for (mkey, d, kind), btn in self.buttons.items():
-            btn.set_label(pretty(self.data[mkey][str(d)][kind]))
+        for (pkey, mkey, d, kind), btn in self.buttons.items():
+            btn.set_label(pretty(self.data["profiles"][pkey][mkey][str(d)][kind]))
 
     def set_status(self, text):
         self.status.set_text(text)
@@ -491,8 +613,26 @@ class App(Gtk.Window):
         os.replace(tmp, CONFIG_PATH)
         self.set_status("Enregistré. Le script applique le changement tout seul.")
 
-    def on_clear(self, _btn, mkey, d, kind):
-        self.data[mkey][str(d)][kind] = ""
+    def on_clear(self, _btn, pkey, mkey, d, kind):
+        self.data["profiles"][pkey][mkey][str(d)][kind] = ""
+        self.refresh()
+        self.save()
+
+    def on_copy_profile(self, _btn, src, dst):
+        names = {k: label for k, label, _p in PROFILES}
+        dlg = Gtk.MessageDialog(transient_for=self, modal=True,
+                                message_type=Gtk.MessageType.QUESTION,
+                                buttons=Gtk.ButtonsType.OK_CANCEL,
+                                text=f"Copier les raccourcis de {names[src]} dans {names[dst]} ?")
+        dlg.format_secondary_text(f"Les raccourcis actuels de {names[dst]} (normal et "
+                                  "B9 maintenu) seront remplacés.")
+        ok = dlg.run() == Gtk.ResponseType.OK
+        dlg.destroy()
+        if not ok:
+            return
+        for mkey, _ in MAPPINGS:
+            self.data["profiles"][dst][mkey] = json.loads(
+                json.dumps(self.data["profiles"][src][mkey]))
         self.refresh()
         self.save()
 
@@ -547,7 +687,7 @@ class App(Gtk.Window):
         dlg.destroy()
         return result
 
-    def on_capture(self, _btn, mkey, d, kind):
+    def on_capture(self, _btn, pkey, mkey, d, kind):
         result = []
         if ecodes is None:                       # python3-evdev absent : seule la liste est possible
             picked = self.pick_from_list()
@@ -588,7 +728,7 @@ class App(Gtk.Window):
                 if picked:
                     result.append(picked)
         if result:
-            self.data[mkey][str(d)][kind] = result[0]
+            self.data["profiles"][pkey][mkey][str(d)][kind] = result[0]
             self.refresh()
             self.save()
 
@@ -670,7 +810,7 @@ class App(Gtk.Window):
         intro = Gtk.Label(
             label="Pour un Linux neuf (ou après avoir déplacé ce dossier) : le bouton ci-dessous "
                   "installe les composants système (mot de passe demandé, une seule fois), "
-                  "active le lancement automatique et crée l'icône du bureau. "
+                  "active le lancement automatique, crée l'icône du bureau et l'entrée du menu. "
                   "Le stick n'est jamais ouvert pendant l'installation.", xalign=0)
         intro.set_line_wrap(True)
         intro.set_max_width_chars(60)
@@ -686,7 +826,7 @@ class App(Gtk.Window):
         self.btn_install.connect("clicked", self.on_install)
         box.pack_start(self.btn_install, False, False, 0)
 
-        btn_icon = Gtk.Button(label="Créer l'icône sur le bureau")
+        btn_icon = Gtk.Button(label="Créer l'icône sur le bureau et l'entrée du menu")
         btn_icon.connect("clicked", self.on_icon)
         box.pack_start(btn_icon, False, False, 0)
 
@@ -758,6 +898,7 @@ class App(Gtk.Window):
             self.switch.set_active(True)
             self.log("\nLancement automatique activé.\n")
             self.log(f"Icône créée : {create_desktop_launcher()}\n")
+            self.log(f"Entrée du menu créée : {create_menu_entry()}\n")
             if not os.path.exists(CONFIG_PATH):
                 self.save()
         except OSError as exc:
@@ -768,8 +909,10 @@ class App(Gtk.Window):
     def on_icon(self, _b):
         try:
             self.log(f"Icône créée : {create_desktop_launcher()}\n")
+            self.log(f"Entrée du menu créée : {create_menu_entry()}\n")
         except OSError as exc:
             self.log(f"Impossible de créer l'icône : {exc}\n")
+        self.tick()
 
     def on_export(self, _b):
         dlg = Gtk.FileChooserDialog(title="Exporter mes réglages", transient_for=self,
@@ -829,10 +972,28 @@ class App(Gtk.Window):
         last = last_log_line()
         self.msg.set_text(f"Dernier message : {last}" if last else "")
         if self.get_visible():                             # inutile de tout vérifier fenêtre cachée
+            self.show_detected(detect_game(self.data["profiles"]))
             for lab, (text, ok) in zip(self.check_labels, install_checks()):
                 mark = ("<span foreground='#3fb950'>✔</span>" if ok
                         else "<span foreground='#f85149'>✘</span>")
                 lab.set_markup(f"{mark}  {GLib.markup_escape_text(text)}")
+
+
+    def show_detected(self, key):
+        """Affiche le simulateur lancé et ouvre son onglet quand il vient d'être détecté."""
+        if key == self.detected:
+            return
+        self.detected = key
+        for index, (pkey, plabel, _proc) in enumerate(PROFILES):
+            if pkey == key:
+                self.detected_label.set_markup(
+                    f"<span foreground='#3fb950'>●</span>  Simulateur lancé : <b>{plabel}</b> "
+                    "(ses raccourcis sont utilisés)")
+                self.sim_tabs.set_current_page(index)
+                return
+        self.detected_label.set_markup(
+            "<span foreground='#8b949e'>●</span>  Aucun simulateur lancé "
+            "(choisissez l'onglet du simulateur à régler)")
 
 
 class Tray:
@@ -904,6 +1065,8 @@ class HatApp(Gtk.Application):
                     set_autostart(True)
                 if not desktop_launcher_up_to_date():
                     create_desktop_launcher()
+                if not menu_entry_up_to_date():            # entrée du menu absente ou ancienne
+                    create_menu_entry()
             except OSError:
                 pass
             GLib.timeout_add_seconds(1, self.on_tick)
@@ -941,6 +1104,7 @@ class HatApp(Gtk.Application):
 
 
 def main():
+    Gtk.Window.set_default_icon_name(TRAY_ICON_NAME)     # icône de toutes les fenêtres
     app = HatApp()
     sys.exit(app.run(sys.argv))
 

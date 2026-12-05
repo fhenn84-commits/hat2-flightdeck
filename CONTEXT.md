@@ -8,7 +8,8 @@ conversation sans relire l'historique. **À mettre à jour après chaque grosse 
 Faire fonctionner le **HAT 2** (chapeau chinois) du stick **Turtle Beach VelocityOne Flightdeck**
 sous Linux : le système ne le voit pas, il faut lire le flux USB brut (`hidraw`) et le
 transformer en **raccourcis clavier** (clic court / clic long) qui pilotent le pilote
-automatique de **MSFS 2020** (Steam / Proton).
+automatique de **MSFS 2020** et **MSFS 2024** (Steam / Proton), avec un jeu de raccourcis par
+simulateur et détection automatique du simulateur lancé.
 
 ## 2. Façon de travailler avec l'utilisateur (important)
 
@@ -26,6 +27,8 @@ automatique de **MSFS 2020** (Steam / Proton).
 - Linux Mint 22.3 (Cinnamon, X11), portable Acer Nitro AN515-58, pilote NVIDIA officiel.
 - Stick : USB `10f5:7084` ; throttle : USB `10f5:7085`.
 - MSFS 2020 via Steam, Proton 9.0 (Beta). Le programme du jeu est `FlightSimulator.exe`.
+- MSFS 2024 via Steam (AppID 2537590). Programme du jeu : `FlightSimulator2024.exe`
+  (à confirmer chez l'utilisateur avec `pgrep -af FlightSimulator2024`).
 - Dossier d'installation local : `~/HAT2` (les deux fichiers Python ensemble).
 - Réglages : `~/.config/hat2-pa/mapping.json` ; journal : `~/.cache/hat2-pa.log`.
 - Compte GitHub : `fhenn84-commits` (dépôt prévu : `hat2-flightdeck`).
@@ -75,6 +78,12 @@ automatique de **MSFS 2020** (Steam / Proton).
 - Cinnamon : icône de zone de notification via **XApp.StatusIcon** (repli : `Gtk.StatusIcon`) ;
   clic gauche = signal `activate`, clic droit = menu secondaire.
 - `gi.require_version("Gdk", "3.0")` obligatoire (sinon Gdk 4 est chargé et plante).
+- **Icône dans la liste groupée des fenêtres** : Cinnamon relie une fenêtre à un fichier
+  `.desktop` grâce à son WM_CLASS. Lancée par `python3 hat2_pa_config.py`, la fenêtre
+  s'appelait « hat2_pa_config.py » → icône générique. Correctif : `GLib.set_prgname` et
+  `Gdk.set_program_class` réglés à `APP_ID = "fr.hat2.pa.config"` **avant** l'import de Gtk,
+  entrée de menu `~/.local/share/applications/fr.hat2.pa.config.desktop` avec
+  `StartupWMClass=fr.hat2.pa.config`, et `Gtk.Window.set_default_icon_name("input-gaming")`.
 
 ## 6. Architecture
 
@@ -83,17 +92,22 @@ automatique de **MSFS 2020** (Steam / Proton).
   `HAT_INDEX`, timings, `CONFIG_PATH`.
 - `Config` : lit `mapping.json`, **recharge tout seul** si le fichier change (au plus 1 s) ;
   un fichier invalide ou une touche inconnue → on garde les anciens raccourcis.
+- `PROFILES` : `(clé, nom, programme)` pour MSFS 2020 et MSFS 2024 (**à garder identique** dans
+  les deux fichiers Python).
 - `run()` : `select` sur le node hidraw ; machine à états court/long ; `layer_is_on()` lit B9 ;
-  la couche est **figée au moment de l'appui** sur le HAT ; `send()` n'envoie que si le jeu est
-  détecté (`game_running`, revérifié toutes les 2 s).
+  la couche est **figée au moment de l'appui** sur le HAT ; `detect_game()` (un seul passage dans
+  `/proc`, toutes les 2 s) choisit le profil du simulateur lancé ; `send()` n'envoie rien si aucun
+  simulateur n'est lancé (filtre désactivé → profil MSFS 2020 par défaut).
 - `fire()` : envoi des touches avec le timing ci-dessus.
 - Modes : `--list`, `--probe`, `--buttons`, `--dry`, `--path`, `--config`.
 
 ### `hat2_pa_config.py` (fenêtre unique, GTK 3)
 - Réglages : `default_data` / `load` / `save` (écriture atomique) / `check_settings_file`.
-- Onglet **Raccourcis** : capture par `key-press-event` (`hardware_keycode - 8`), `pick_from_list`,
-  `key_label` / `pretty` (affichage), deux tableaux (normal / « B9 maintenu »), cases : couche B9,
-  inversion de B9, filtre « MSFS lancé », seuil de clic long.
+- Onglet **Raccourcis** : un sous-onglet par simulateur (MSFS 2020 / MSFS 2024), chacun avec deux
+  tableaux (normal / « B9 maintenu ») et un bouton « Copier ici les raccourcis de … » ; ligne
+  « Simulateur lancé » (la fenêtre ouvre seule l'onglet du simulateur détecté) ; capture par
+  `key-press-event` (`hardware_keycode - 8`), `pick_from_list`, `key_label` / `pretty` ; cases :
+  couche B9, inversion de B9, filtre « simulateur lancé », seuil de clic long (communs aux deux).
 - Onglet **Script** : `script_pids`, `start`, `stop` (SIGTERM puis SIGKILL), démarrage automatique
   (`set_autostart` écrit **deux** fichiers : script + icône), case « Afficher l'icône… ».
 - Onglet **Installation** : `ROOT_SCRIPT` exécuté **une seule fois** via `pkexec` (installe
@@ -103,8 +117,8 @@ automatique de **MSFS 2020** (Steam / Proton).
 - `Tray` (icône) et `HatApp` (`Gtk.Application`, **instance unique** : relancer = ré-afficher la
   fenêtre ; fermer la fenêtre = la cacher ; le programme se ferme seul 20 s après si aucun
   script actif et pas de fenêtre).
-- **Réparation automatique des chemins** au lancement (démarrage automatique et icône du bureau
-  si le dossier a été déplacé).
+- **Réparation automatique des chemins** au lancement (démarrage automatique, icône du bureau et
+  entrée du menu ; l'entrée du menu est aussi créée si elle manque).
 - `evdev` importé de façon optionnelle (la fenêtre s'ouvre même sans, pour pouvoir l'installer).
 
 ## 7. Format de `~/.config/hat2-pa/mapping.json`
@@ -113,12 +127,18 @@ automatique de **MSFS 2020** (Steam / Proton).
 {
   "long_press_s": 0.4,
   "layer": {"enabled": false, "byte": 21, "mask": 1, "pressed_when_set": true},
-  "game_filter": {"enabled": true, "process": "FlightSimulator.exe"},
+  "game_filter": {"enabled": true},
   "tray_icon": {"enabled": true},
-  "mapping":       {"1": {"short": "ctrl+z", "long": ""}, "5": {...}, "7": {...}, "3": {...}},
-  "mapping_layer": {"1": {"short": "", "long": ""},       "5": {...}, "7": {...}, "3": {...}}
+  "profiles": {
+    "msfs2020": {"process": "FlightSimulator.exe",
+                 "mapping":       {"1": {"short": "ctrl+z", "long": ""}, "5": {...}, ...},
+                 "mapping_layer": {"1": {"short": "", "long": ""}, ...}},
+    "msfs2024": {"process": "FlightSimulator2024.exe", "mapping": {...}, "mapping_layer": {...}}
+  }
 }
 ```
+Ancien format (avant MSFS 2024 : `mapping` / `mapping_layer` à la racine) : lu automatiquement
+comme profil MSFS 2020 par les deux fichiers, puis réécrit au nouveau format à la 1re modification.
 Directions : 1 haut, 5 bas, 7 gauche, 3 droite. Combos : `ctrl+shift+z`, `kp1`, `end`, `f5`…
 (noms evdev sans `KEY_`, en minuscules). `tray_icon` n'est lu que par la fenêtre.
 
@@ -130,7 +150,8 @@ Directions : 1 haut, 5 bas, 7 gauche, 3 droite. Combos : `ctrl+shift+z`, `kp1`, 
 - `/etc/modules-load.d/uinput.conf`, groupe `flightstick` (l'utilisateur y est ajouté ; reconnexion
   de session + rebranchement du stick nécessaires).
 - `~/.config/autostart/hat2-pa.desktop` (script, `sleep 8`) et `hat2-pa-tray.desktop`
-  (icône, `sleep 10`, option `--tray`) ; icône du bureau `hat2-config.desktop`.
+  (icône, `sleep 10`, option `--tray`) ; icône du bureau `hat2-config.desktop` ; entrée du menu
+  `~/.local/share/applications/fr.hat2.pa.config.desktop` (catégorie Jeux).
 - Procédure complète : `REINSTALLATION_HAT2.txt`.
 
 ## 9. État actuel
@@ -143,13 +164,15 @@ contrôle du script, démarrage automatique, icône de la barre des tâches, dé
 
 **Ajouté mais pas encore confirmé :** la case « Afficher l'icône dans la barre des tâches »
 (onglet Script) ; le bouton « Tout installer / réparer » ; export / import des réglages ;
-une réinstallation complète sur un Linux neuf.
+une réinstallation complète sur un Linux neuf ; **(déc. 2026)** icône correcte dans la liste
+groupée des fenêtres, entrée du menu Mint, profils MSFS 2020 / MSFS 2024 avec détection
+automatique (testés ici avec bouchons et faux stick, à valider en vrai).
 
 ## 10. Reste à faire / idées
 
 - Confirmer les points ci-dessus.
-- **X-Plane 12** (Steam, version Linux native) : prévu plus tard ; il faudra trouver le nom du
-  processus du jeu (`pgrep -af`) et sans doute des jeux de raccourcis par jeu (profils).
+- **X-Plane 12** (Steam, version Linux native) : prévu plus tard ; trouver le nom du processus
+  (`pgrep -af`) puis ajouter une ligne à `PROFILES` dans les deux fichiers (les profils existent).
 - Autres idées possibles : couches avec d'autres boutons ; support d'un autre stick (valeurs
   matérielles en dur) ; licence du dépôt.
 

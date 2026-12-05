@@ -232,6 +232,8 @@ Copiez sur une clé USB ou un disque externe :
                          0 = repos, 1 = haut, 5 = bas, 7 = gauche, 3 = droite
   Bouton B9              même report, octet 21, bit 1
   MSFS 2020 (processus)  FlightSimulator.exe  (filtre « jeu lancé »)
+  MSFS 2024 (processus)  FlightSimulator2024.exe
+  Entrée du menu         ~/.local/share/applications/fr.hat2.pa.config.desktop
   Dossier de l'outil     ~/HAT2   (hat2_pa.py + hat2_pa_config.py)
   Réglages               ~/.config/hat2-pa/mapping.json
   Journal du script      ~/.cache/hat2-pa.log
@@ -260,7 +262,8 @@ Copiez sur une clé USB ou un disque externe :
   Le script ne fait rien dans MSFS
       Regarder le journal :   cat ~/.cache/hat2-pa.log
       « Jeu non lancé » = MSFS non détecté. Avec MSFS lancé, la commande
-      « pgrep -af FlightSimulator.exe » doit afficher une ligne.
+      « pgrep -af FlightSimulator » doit afficher une ligne (MSFS 2020 :
+      FlightSimulator.exe ; MSFS 2024 : FlightSimulator2024.exe).
   L'icône n'apparaît pas dans la barre des tâches
       Vérifier d'abord que le script tourne (onglet « Script », voyant vert)
       et que la case « Afficher l'icône dans la barre des tâches » de cet

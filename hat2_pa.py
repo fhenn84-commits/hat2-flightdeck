@@ -5,8 +5,10 @@ HAT 2 (Turtle Beach VelocityOne Flightdeck) -> raccourcis clavier (uinput).
 - Tourne en espace utilisateur (session Cinnamon), jamais en root.
 - hidraw ouvert en LECTURE SEULE, non bloquante : aucun write, aucun grab.
 - Clavier virtuel uinput : seul ce périphérique est créé, le stick reste intact.
-- Les touches ne sont envoyées que si MSFS 2020 est lancé (processus FlightSimulator.exe),
-  donc aucune interférence avec un autre jeu (réglable dans mapping.json : game_filter).
+- Un jeu de raccourcis par simulateur (profils « MSFS 2020 » et « MSFS 2024 ») : le script
+  détecte tout seul quel simulateur est lancé (FlightSimulator.exe ou FlightSimulator2024.exe)
+  et utilise ses raccourcis. Aucun simulateur lancé = aucune touche envoyée, donc aucune
+  interférence avec un autre jeu (réglable dans mapping.json : game_filter).
 - Couche optionnelle : tant que le bouton B9 est maintenu, le HAT 2 utilise un autre
   jeu de raccourcis (réglé dans l'utilitaire, onglet « B9 maintenu »).
 - Les raccourcis sont lus dans ~/.config/hat2-pa/mapping.json (édité avec
@@ -54,6 +56,11 @@ MODIFIER_CODES = {29, 97, 42, 54, 56, 100, 125, 126}   # Ctrl, Maj, Alt, Alt Gr,
 # 1 = Haut, 5 = Bas, 7 = Gauche, 3 = Droite
 DIRECTIONS = (1, 5, 7, 3)
 CONFIG_PATH = os.path.expanduser("~/.config/hat2-pa/mapping.json")
+
+# Simulateurs reconnus : (clé dans mapping.json, nom affiché, programme du jeu sous Proton).
+# Le premier sert aussi de profil par défaut quand le filtre « jeu lancé » est désactivé.
+PROFILES = (("msfs2020", "MSFS 2020", "FlightSimulator.exe"),
+            ("msfs2024", "MSFS 2024", "FlightSimulator2024.exe"))
 # --------------------------------------------------------------------------
 
 ALIASES = {
@@ -78,13 +85,29 @@ def parse_combo(text):
 
 
 def default_config():
-    empty = {str(d): {"short": "", "long": ""} for d in DIRECTIONS}
+    def empty():
+        return {str(d): {"short": "", "long": ""} for d in DIRECTIONS}
     return {"long_press_s": DEFAULT_LONG_PRESS_S,
             # B9 : octet 21, bit 1 du report (trouvé avec --buttons)
             "layer": {"enabled": False, "byte": 21, "mask": 1, "pressed_when_set": True},
-            "game_filter": {"enabled": True, "process": "FlightSimulator.exe"},
-            "mapping": json.loads(json.dumps(empty)),
-            "mapping_layer": json.loads(json.dumps(empty))}
+            "game_filter": {"enabled": True},
+            "profiles": {key: {"process": proc, "mapping": empty(), "mapping_layer": empty()}
+                         for key, _label, proc in PROFILES}}
+
+
+def raw_profile(data, key):
+    """Réglages bruts d'un simulateur. Compatibilité : un ancien fichier (sans « profiles »)
+    avait ses raccourcis à la racine ; ils deviennent ceux de MSFS 2020."""
+    profiles = data.get("profiles")
+    if isinstance(profiles, dict):
+        return profiles.get(key) or {}
+    if key == PROFILES[0][0]:
+        old = {"mapping": data.get("mapping"), "mapping_layer": data.get("mapping_layer")}
+        proc = (data.get("game_filter") or {}).get("process")
+        if proc:
+            old["process"] = proc
+        return old
+    return {}
 
 
 class Config:
@@ -94,10 +117,9 @@ class Config:
         self.path = path
         self.mtime = None
         self.long_s = DEFAULT_LONG_PRESS_S
-        self.acts = {d: [("", None), ("", None)] for d in DIRECTIONS}
-        self.acts_layer = {d: [("", None), ("", None)] for d in DIRECTIONS}
+        self.profiles = {}    # clé -> {"label", "process", "acts", "acts_layer"}
         self.layer = None     # None = couche désactivée
-        self.game = "FlightSimulator.exe"   # None = envoyer les touches quoi qu'il arrive
+        self.filter_on = True # False = envoyer les touches même sans simulateur lancé
         if not os.path.exists(path):
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w", encoding="utf-8") as f:
@@ -119,8 +141,13 @@ class Config:
                 res[d] = [parse_combo(entry.get("short")), parse_combo(entry.get("long"))]
             return res
 
-        acts = build(data.get("mapping"))
-        acts_layer = build(data.get("mapping_layer"))
+        profiles = {}
+        for key, label, default_proc in PROFILES:
+            raw_p = raw_profile(data, key)
+            profiles[key] = {"label": label,
+                             "process": str(raw_p.get("process") or default_proc).strip(),
+                             "acts": build(raw_p.get("mapping")),
+                             "acts_layer": build(raw_p.get("mapping_layer"))}
         layer = None
         raw = data.get("layer") or {}
         if raw.get("enabled"):
@@ -131,13 +158,10 @@ class Config:
                 raise ValueError("layer.mask doit être entre 1 et 255")
             layer = {"byte": byte, "mask": mask,
                      "pressed_when_set": bool(raw.get("pressed_when_set", True))}
-        gf = data.get("game_filter") or {}
-        game = None
-        if gf.get("enabled", True):
-            game = str(gf.get("process", "FlightSimulator.exe")).strip() or None
+        filter_on = bool((data.get("game_filter") or {}).get("enabled", True))
         # tout est valide : on applique d'un seul coup
-        self.long_s, self.acts, self.acts_layer, self.layer, self.game, self.mtime = (
-            long_s, acts, acts_layer, layer, game, st.st_mtime_ns)
+        self.long_s, self.profiles, self.layer, self.filter_on, self.mtime = (
+            long_s, profiles, layer, filter_on, st.st_mtime_ns)
 
     def reload_if_changed(self):
         try:
@@ -188,10 +212,13 @@ def find_device():
              + "\n".join(f"  {c[0]}  {c[1]:04x}:{c[2]:04x}  {c[3]}  [{c[4]}]" for c in cands))
 
 
-def game_running(name):
-    """True si un processus a pour programme exactement `name` (comparaison sur le nom du
-    fichier, sans le dossier). Sous Proton, MSFS 2020 apparaît comme FlightSimulator.exe."""
-    needle = name.lower()
+def detect_game(profiles):
+    """Clé du simulateur lancé (ex. "msfs2024"), ou None. Un processus correspond si son
+    programme s'appelle EXACTEMENT comme celui du profil (nom du fichier sans le dossier,
+    casse ignorée) : sous Proton, MSFS 2020 = FlightSimulator.exe, MSFS 2024 =
+    FlightSimulator2024.exe. Un seul passage dans /proc pour tous les simulateurs."""
+    wanted = {p["process"].lower(): key for key, p in profiles.items() if p["process"]}
+    found = set()
     for pid in os.listdir("/proc"):
         if not pid.isdigit():
             continue
@@ -202,9 +229,12 @@ def game_running(name):
             continue
         for arg in args:
             base = arg.decode("utf-8", "ignore").replace("\\", "/").rsplit("/", 1)[-1]
-            if base == needle:
-                return True
-    return False
+            if base in wanted:
+                found.add(wanted[base])
+    for key in profiles:                     # ordre de PROFILES si (par hasard) les deux tournent
+        if key in found:
+            return key
+    return None
 
 
 def layer_is_on(cfg, data):
@@ -248,14 +278,18 @@ def run(path, ui, cfg):
     print(f"Lecture de {path}", flush=True)
     state, t0, long_done = 0, 0.0, False
     state_layer, layer_on = False, False
-    gate = {"ok": None, "next": 0.0}      # le jeu est-il lancé ? (revérifié toutes les 2 s)
+    # quel simulateur est lancé ? (revérifié toutes les 2 s) ; "profile" = None : touches suspendues
+    gate = {"profile": "?", "next": 0.0}
 
-    def send(action, label):
-        if not gate["ok"]:
+    def send(which, layer_used, label):
+        key = gate["profile"]
+        if key not in cfg.profiles:
             if ui is None:
-                print(f"[dry] {label} -> ignoré (MSFS non lancé)", flush=True)
+                print(f"[dry] {label} -> ignoré (aucun simulateur lancé)", flush=True)
             return
-        fire(ui, action, label)
+        prof = cfg.profiles[key]
+        table = prof["acts_layer"] if layer_used else prof["acts"]
+        fire(ui, table[state][which], f"{label} [{prof['label']}]")
 
     try:
         while True:
@@ -263,11 +297,16 @@ def run(path, ui, cfg):
             t_now = time.monotonic()
             if t_now >= gate["next"]:
                 gate["next"] = t_now + 2.0
-                ok = cfg.game is None or game_running(cfg.game)
-                if ok != gate["ok"]:
-                    gate["ok"] = ok
-                    print("Jeu détecté : raccourcis actifs." if ok
-                          else "Jeu non lancé : raccourcis suspendus.", flush=True)           # ne touche qu'au fichier de config
+                key = detect_game(cfg.profiles)
+                if key is None and not cfg.filter_on:
+                    key = PROFILES[0][0]          # filtre désactivé : profil par défaut
+                if key != gate["profile"]:
+                    gate["profile"] = key
+                    if key is None:
+                        print("Aucun simulateur lancé : raccourcis suspendus.", flush=True)
+                    else:
+                        print(f"{cfg.profiles[key]['label']} détecté : ses raccourcis sont actifs.",
+                              flush=True)
             timeout = 1.0                     # réveil au moins 1x/s pour surveiller le fichier
             if state and not long_done:
                 timeout = min(timeout, max(0.0, t0 + cfg.long_s - time.monotonic()))
@@ -287,18 +326,16 @@ def run(path, ui, cfg):
                     v = data[HAT_INDEX]
                     if v == 0:
                         if state and not long_done:
-                            table = cfg.acts_layer if state_layer else cfg.acts
-                            send(table[state][0],
+                            send(0, state_layer,
                                  f"COURT  dir={state}" + (" +B9" if state_layer else ""))
                         state, long_done = 0, False
-                    elif state == 0 and v in cfg.acts:
+                    elif state == 0 and v in DIRECTIONS:
                         # la couche est figée au moment de l'appui sur le HAT
                         state, t0, long_done, state_layer = v, time.monotonic(), False, layer_on
                     # autres valeurs (diagonales...) pendant un appui : ignorées
 
             if state and not long_done and time.monotonic() - t0 >= cfg.long_s:
-                table = cfg.acts_layer if state_layer else cfg.acts
-                send(table[state][1],
+                send(1, state_layer,
                      f"LONG   dir={state}" + (" +B9" if state_layer else ""))
                 long_done = True
     finally:
