@@ -65,6 +65,7 @@ Procédure détaillée (y compris la méthode manuelle en terminal) :
 |---|---|
 | `hat2_pa.py` | Le script : lit le HAT 2 (hidraw) et envoie les touches (uinput). |
 | `hat2_pa_config.py` | La fenêtre de réglage, le contrôle du script, l'installation, l'icône de la barre des tâches. |
+| `hat2_i18n.py` | Les traductions : l'outil s'affiche en français ou en anglais selon la langue du système. |
 | `REINSTALLATION_HAT2.txt` | Procédure complète de réinstallation. |
 | `CONTEXT.md` | Résumé technique pour reprendre le projet (notamment dans une nouvelle conversation avec Claude). |
 

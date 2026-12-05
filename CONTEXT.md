@@ -29,7 +29,8 @@ simulateur et détection automatique du simulateur lancé.
 - MSFS 2020 via Steam, Proton 9.0 (Beta). Le programme du jeu est `FlightSimulator.exe`.
 - MSFS 2024 via Steam (AppID 2537590). Programme du jeu : `FlightSimulator2024.exe`
   (à confirmer chez l'utilisateur avec `pgrep -af FlightSimulator2024`).
-- Dossier d'installation local : `~/HAT2` (les deux fichiers Python ensemble).
+- Dossier d'installation local : `~/HAT2` (les **trois** fichiers Python ensemble).
+- Diffusion prévue sur **flightsim.to** → l'outil est bilingue (voir §6, `hat2_i18n.py`).
 - Réglages : `~/.config/hat2-pa/mapping.json` ; journal : `~/.cache/hat2-pa.log`.
 - Compte GitHub : `fhenn84-commits` (dépôt prévu : `hat2-flightdeck`).
 - Environnement de Claude (sandbox) : **ni GTK ni python3-evdev** → la fenêtre graphique
@@ -101,6 +102,15 @@ simulateur et détection automatique du simulateur lancé.
 - `fire()` : envoi des touches avec le timing ci-dessus.
 - Modes : `--list`, `--probe`, `--buttons`, `--dry`, `--path`, `--config`.
 
+### `hat2_i18n.py` (traductions)
+- Langue choisie au lancement : français si `LANGUAGE` / `LC_ALL` / `LC_MESSAGES` / `LANG`
+  commence par `fr`, **anglais sinon** ; forçable avec `HAT2_LANG=en` ou `HAT2_LANG=fr`.
+- Le texte **français sert de clé** : `_("Texte français")` renvoie la traduction de la table `EN`
+  (texte absent = affiché en français). Textes variables : `_("… {name} …").format(name=…)`.
+- **Ne jamais utiliser `_` comme variable** (`r, _, _ = …`, `for x, _ in …`) : cela masque la
+  fonction de traduction (bug rencontré). Les fichiers .desktop sont bilingues (`Name` + `Name[fr]`).
+- Ajouter un texte : l'entourer de `_()` et ajouter sa ligne dans `EN`.
+
 ### `hat2_pa_config.py` (fenêtre unique, GTK 3)
 - Réglages : `default_data` / `load` / `save` (écriture atomique) / `check_settings_file`.
 - Onglet **Raccourcis** : un sous-onglet par simulateur (MSFS 2020 / MSFS 2024), chacun avec deux
@@ -156,7 +166,13 @@ Directions : 1 haut, 5 bas, 7 gauche, 3 droite. Combos : `ctrl+shift+z`, `kp1`, 
 
 ## 9. État actuel
 
-**Validé en conditions réelles par l'utilisateur :** lecture du HAT 2 (clics courts/longs),
+**Validé en conditions réelles (déc. 2026) :** icône dans la liste groupée des fenêtres,
+entrée du menu Mint, onglets MSFS 2020 / MSFS 2024, détection automatique de MSFS 2024
+(« MSFS 2024 détecté »). **Reste à faire :** choisir et tester en vol les raccourcis du profil
+MSFS 2024 (l'utilisateur ne sait pas encore s'ils sont identiques à ceux de 2020) ; vérifier la
+version anglaise (`HAT2_LANG=en`) sur la vraie fenêtre ; README en anglais pour flightsim.to.
+
+**Validé auparavant :** lecture du HAT 2 (clics courts/longs),
 envoi des touches dans un éditeur et dans MSFS, timing des modificateurs, couche B9,
 filtre « MSFS lancé », fenêtre de réglage (raccourcis, liste de touches, affichage AZERTY),
 contrôle du script, démarrage automatique, icône de la barre des tâches, déplacement dans

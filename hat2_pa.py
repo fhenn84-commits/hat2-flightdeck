@@ -34,6 +34,8 @@ import time
 
 from evdev import UInput, ecodes
 
+from hat2_i18n import _   # textes en français ou en anglais selon la langue du système
+
 # --------------------------------------------------------------------------
 # CONFIGURATION DU MATÉRIEL (déjà réglée d'après --list et --probe)
 # --------------------------------------------------------------------------
@@ -79,7 +81,7 @@ def parse_combo(text):
     for part in text.lower().split("+"):
         name = "KEY_" + ALIASES.get(part, part).upper()
         if name not in ecodes.ecodes:
-            raise ValueError(f"Touche inconnue dans '{text}' : {part}")
+            raise ValueError(_("Touche inconnue dans '{text}' : {part}").format(text=text, part=part))
         codes.append(ecodes.ecodes[name])
     return (text, codes)
 
@@ -124,7 +126,7 @@ class Config:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(default_config(), f, indent=2)
-            print(f"Fichier de configuration créé : {path}", flush=True)
+            print(_("Fichier de configuration créé : {path}").format(path=path), flush=True)
         self._load()          # au démarrage, une erreur est fatale (message clair)
 
     def _load(self):
@@ -133,7 +135,7 @@ class Config:
             data = json.load(f)
         long_s = float(data.get("long_press_s", DEFAULT_LONG_PRESS_S))
         if not 0.1 <= long_s <= 3.0:
-            raise ValueError("long_press_s doit être entre 0.1 et 3.0")
+            raise ValueError(_("long_press_s doit être entre 0.1 et 3.0"))
         def build(mapping):
             res = {}
             for d in DIRECTIONS:
@@ -153,9 +155,9 @@ class Config:
         if raw.get("enabled"):
             byte, mask = int(raw.get("byte", 21)), int(raw.get("mask", 1))
             if not 0 <= byte < REPORT_SIZE:
-                raise ValueError(f"layer.byte doit être entre 0 et {REPORT_SIZE - 1}")
+                raise ValueError(_("layer.byte doit être entre 0 et {max}").format(max=REPORT_SIZE - 1))
             if not 1 <= mask <= 255:
-                raise ValueError("layer.mask doit être entre 1 et 255")
+                raise ValueError(_("layer.mask doit être entre 1 et 255"))
             layer = {"byte": byte, "mask": mask,
                      "pressed_when_set": bool(raw.get("pressed_when_set", True))}
         filter_on = bool((data.get("game_filter") or {}).get("enabled", True))
@@ -173,9 +175,10 @@ class Config:
         self.mtime = m        # évite de répéter le message si le fichier reste invalide
         try:
             self._load()
-            print("Raccourcis rechargés.", flush=True)
+            print(_("Raccourcis rechargés."), flush=True)
         except Exception as exc:   # fichier invalide : on garde les anciens raccourcis
-            print(f"Configuration invalide, anciens raccourcis conservés : {exc}", flush=True)
+            print(_("Configuration invalide, anciens raccourcis conservés : {exc}").format(exc=exc),
+                  flush=True)
 
 
 def list_hidraw():
@@ -207,8 +210,8 @@ def find_device():
         return cands[0][0]
     if not cands:
         return None
-    sys.exit("Plusieurs nodes hidraw correspondent. Lancez d'abord :  python3 hat2_pa.py --probe\n"
-             "puis renseignez PHYS_HINT dans le script, ou utilisez --path :\n"
+    sys.exit(_("Plusieurs nodes hidraw correspondent. Lancez d'abord :  python3 hat2_pa.py --probe\n"
+               "puis renseignez PHYS_HINT dans le script, ou utilisez --path :\n")
              + "\n".join(f"  {c[0]}  {c[1]:04x}:{c[2]:04x}  {c[3]}  [{c[4]}]" for c in cands))
 
 
@@ -249,7 +252,7 @@ def layer_is_on(cfg, data):
 def fire(ui, action, label):
     text, codes = action
     if ui is None:
-        print(f"[dry] {label} -> {text or '(rien)'}", flush=True)
+        print(f"[dry] {label} -> {text or _('(rien)')}", flush=True)
         return
     if not codes:
         return
@@ -275,7 +278,7 @@ def fire(ui, action, label):
 def run(path, ui, cfg):
     # LECTURE SEULE + non bloquant : on ne touche jamais au stick en écriture.
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
-    print(f"Lecture de {path}", flush=True)
+    print(_("Lecture de {path}").format(path=path), flush=True)
     state, t0, long_done = 0, 0.0, False
     state_layer, layer_on = False, False
     # quel simulateur est lancé ? (revérifié toutes les 2 s) ; "profile" = None : touches suspendues
@@ -285,7 +288,7 @@ def run(path, ui, cfg):
         key = gate["profile"]
         if key not in cfg.profiles:
             if ui is None:
-                print(f"[dry] {label} -> ignoré (aucun simulateur lancé)", flush=True)
+                print(_("[dry] {label} -> ignoré (aucun simulateur lancé)").format(label=label), flush=True)
             return
         prof = cfg.profiles[key]
         table = prof["acts_layer"] if layer_used else prof["acts"]
@@ -303,14 +306,14 @@ def run(path, ui, cfg):
                 if key != gate["profile"]:
                     gate["profile"] = key
                     if key is None:
-                        print("Aucun simulateur lancé : raccourcis suspendus.", flush=True)
+                        print(_("Aucun simulateur lancé : raccourcis suspendus."), flush=True)
                     else:
-                        print(f"{cfg.profiles[key]['label']} détecté : ses raccourcis sont actifs.",
-                              flush=True)
+                        print(_("{name} détecté : ses raccourcis sont actifs.").format(
+                            name=cfg.profiles[key]["label"]), flush=True)
             timeout = 1.0                     # réveil au moins 1x/s pour surveiller le fichier
             if state and not long_done:
                 timeout = min(timeout, max(0.0, t0 + cfg.long_s - time.monotonic()))
-            r, _, _ = select.select([fd], [], [], timeout)
+            r, _w, _x = select.select([fd], [], [], timeout)
 
             if r:
                 try:
@@ -322,7 +325,7 @@ def run(path, ui, cfg):
                     if now_layer != layer_on:
                         layer_on = now_layer
                         if ui is None:
-                            print(f"[dry] B9 : {'ENFONCÉ' if layer_on else 'relâché'}", flush=True)
+                            print(f"[dry] B9 : {_('ENFONCÉ') if layer_on else _('relâché')}", flush=True)
                     v = data[HAT_INDEX]
                     if v == 0:
                         if state and not long_done:
@@ -347,18 +350,20 @@ def probe():
     nodes = [c for c in list_hidraw()
              if c[1] == VENDOR_ID and (PRODUCT_ID is None or c[2] == PRODUCT_ID)]
     if not nodes:
-        sys.exit("Aucun node trouvé (vérifiez VENDOR_ID / PRODUCT_ID avec --list).")
+        sys.exit(_("Aucun node trouvé (vérifiez VENDOR_ID / PRODUCT_ID avec --list)."))
     fds = {}
     for c in nodes:
         try:
             fds[os.open(c[0], os.O_RDONLY | os.O_NONBLOCK)] = c
         except PermissionError:
-            sys.exit(f"Accès refusé à {c[0]} : règle udev incorrecte, ou stick pas rebranché depuis.")
+            sys.exit(_("Accès refusé à {path} : règle udev incorrecte, ou stick pas rebranché "
+                       "depuis.").format(path=c[0]))
     last = {}
-    print(f"Écoute de {len(fds)} nodes. Bougez le HAT 2 (Ctrl+C pour arrêter).", flush=True)
+    print(_("Écoute de {n} nodes. Bougez le HAT 2 (Ctrl+C pour arrêter).").format(n=len(fds)),
+          flush=True)
     try:
         while True:
-            r, _, _ = select.select(list(fds), [], [])
+            r, _w, _x = select.select(list(fds), [], [])
             for fd in r:
                 try:
                     data = os.read(fd, 256)
@@ -367,7 +372,7 @@ def probe():
                 if len(data) > HAT_INDEX and data[HAT_INDEX] != last.get(fd):
                     last[fd] = data[HAT_INDEX]
                     c = fds[fd]
-                    print(f"{c[0]} [{c[4]}] taille={len(data)} octet {HAT_INDEX} = {data[HAT_INDEX]}",
+                    print(f"{c[0]} [{c[4]}] {_('taille')}={len(data)} {_('octet')} {HAT_INDEX} = {data[HAT_INDEX]}",
                           flush=True)
     except KeyboardInterrupt:
         pass
@@ -378,19 +383,19 @@ def buttons():
     nodes = [c for c in list_hidraw()
              if c[1] == VENDOR_ID and (PRODUCT_ID is None or c[2] == PRODUCT_ID)]
     if not nodes:
-        sys.exit("Aucun node trouvé (vérifiez VENDOR_ID / PRODUCT_ID avec --list).")
+        sys.exit(_("Aucun node trouvé (vérifiez VENDOR_ID / PRODUCT_ID avec --list)."))
     fds = {}
     for c in nodes:
         try:
             fds[os.open(c[0], os.O_RDONLY | os.O_NONBLOCK)] = c
         except PermissionError:
-            sys.exit(f"Accès refusé à {c[0]}.")
+            sys.exit(_("Accès refusé à {path}.").format(path=c[0]))
     prev = {}
-    print("Ne touchez à RIEN (ni axes ni boutons), puis appuyez sur le bouton à identifier,\n"
-          "relâchez-le, et recommencez 2 ou 3 fois. Ctrl+C pour arrêter.", flush=True)
+    print(_("Ne touchez à RIEN (ni axes ni boutons), puis appuyez sur le bouton à identifier,\n"
+            "relâchez-le, et recommencez 2 ou 3 fois. Ctrl+C pour arrêter."), flush=True)
     try:
         while True:
-            r, _, _ = select.select(list(fds), [], [])
+            r, _w, _x = select.select(list(fds), [], [])
             for fd in r:
                 try:
                     data = os.read(fd, 256)
@@ -404,7 +409,7 @@ def buttons():
                          and not (fds[fd][4].endswith("input0") and i == HAT_INDEX)]
                 if diffs:
                     c = fds[fd]
-                    txt = "  ".join(f"octet {i}: {old[i]:08b} -> {data[i]:08b}" for i in diffs[:6])
+                    txt = "  ".join(f"{_('octet')} {i}: {old[i]:08b} -> {data[i]:08b}" for i in diffs[:6])
                     print(f"{c[0]} [{c[4][-6:]}] {txt}", flush=True)
     except KeyboardInterrupt:
         pass
@@ -436,7 +441,7 @@ def main():
     try:
         cfg = Config(args.config)
     except Exception as exc:
-        sys.exit(f"Impossible de lire {args.config} : {exc}")
+        sys.exit(_("Impossible de lire {path} : {exc}").format(path=args.config, exc=exc))
 
     ui = None
     if not args.dry:
@@ -445,7 +450,7 @@ def main():
         try:
             ui = UInput({ecodes.EV_KEY: list(range(1, 249))}, name="HAT2 virtual keyboard")
         except PermissionError:
-            sys.exit("Accès refusé à /dev/uinput : règle udev (uaccess) manquante ou session non active.")
+            sys.exit(_("Accès refusé à /dev/uinput : règle udev (uaccess) manquante ou session non active."))
 
     try:
         warned = False
@@ -453,8 +458,8 @@ def main():
             path = args.path or find_device()
             if not path:
                 if not warned:
-                    print("Aucun périphérique trouvé (vérifiez VENDOR_ID / PRODUCT_ID avec --list). "
-                          "Nouvelle tentative toutes les 2 s...", flush=True)
+                    print(_("Aucun périphérique trouvé (vérifiez VENDOR_ID / PRODUCT_ID avec --list). "
+                            "Nouvelle tentative toutes les 2 s..."), flush=True)
                     warned = True
                 time.sleep(2)
                 continue
@@ -462,9 +467,10 @@ def main():
             try:
                 run(path, ui, cfg)
             except PermissionError:
-                sys.exit(f"Accès refusé à {path} : règle udev (uaccess) manquante, rebranchez le stick.")
+                sys.exit(_("Accès refusé à {path} : règle udev (uaccess) manquante, rebranchez le "
+                           "stick.").format(path=path))
             except OSError as exc:  # débranchement, node qui disparaît...
-                print(f"Périphérique perdu ({exc}), nouvelle tentative...", flush=True)
+                print(_("Périphérique perdu ({exc}), nouvelle tentative...").format(exc=exc), flush=True)
                 time.sleep(2)
     except KeyboardInterrupt:
         pass

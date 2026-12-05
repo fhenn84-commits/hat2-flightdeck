@@ -41,6 +41,8 @@ from gi.repository import Gdk  # noqa: E402
 Gdk.set_program_class(APP_ID)
 from gi.repository import Gio, Gtk  # noqa: E402
 
+from hat2_i18n import LANG, _   # noqa: E402  (français ou anglais selon la langue du système)
+
 try:                                        # sans python3-evdev, la fenêtre s'ouvre quand même
     from evdev import ecodes                # (pour pouvoir l'installer depuis l'onglet Installation)
 except ImportError:
@@ -65,8 +67,8 @@ GROUP = "flightstick"
 UDEV_RULE_PATH = "/etc/udev/rules.d/70-flightdeck-hat2.rules"
 MODULES_LOAD_PATH = "/etc/modules-load.d/uinput.conf"
 
-DIRECTIONS = [(1, "Haut"), (5, "Bas"), (7, "Gauche"), (3, "Droite")]
-MAPPINGS = [("mapping", "Normal"), ("mapping_layer", "B9 maintenu")]
+DIRECTIONS = [(1, _("Haut")), (5, _("Bas")), (7, _("Gauche")), (3, _("Droite"))]
+MAPPINGS = [("mapping", _("Normal")), ("mapping_layer", _("B9 maintenu"))]
 # Simulateurs : (clé dans mapping.json, nom affiché, programme du jeu sous Proton).
 # Doit rester identique à PROFILES dans hat2_pa.py.
 PROFILES = [("msfs2020", "MSFS 2020", "FlightSimulator.exe"),
@@ -82,28 +84,29 @@ MODIFIERS = [("ctrl", Gdk.ModifierType.CONTROL_MASK),
 # Touches proposées dans « Choisir dans une liste… » (utile quand le clavier ne les a pas
 # ou les partage avec le pavé numérique, comme sur beaucoup de portables).
 KEY_CHOICES = (
-    [("end", "Fin (End)"), ("home", "Début (Home)"),
-     ("pageup", "Page précédente (Page Up)"), ("pagedown", "Page suivante (Page Down)"),
-     ("insert", "Insert"), ("delete", "Suppr (Delete)"),
-     ("up", "Flèche haut"), ("down", "Flèche bas"),
-     ("left", "Flèche gauche"), ("right", "Flèche droite"),
-     ("backspace", "Retour arrière"), ("enter", "Entrée"), ("space", "Espace"),
-     ("tab", "Tabulation"), ("esc", "Échap"), ("pause", "Pause"),
-     ("scrolllock", "Arrêt défil.")]
+    [("end", _("Fin (End)")), ("home", _("Début (Home)")),
+     ("pageup", _("Page précédente (Page Up)")), ("pagedown", _("Page suivante (Page Down)")),
+     ("insert", _("Insert")), ("delete", _("Suppr (Delete)")),
+     ("up", _("Flèche haut")), ("down", _("Flèche bas")),
+     ("left", _("Flèche gauche")), ("right", _("Flèche droite")),
+     ("backspace", _("Retour arrière")), ("enter", _("Entrée")), ("space", _("Espace")),
+     ("tab", _("Tabulation")), ("esc", _("Échap")), ("pause", _("Pause")),
+     ("scrolllock", _("Arrêt défil."))]
     + [(f"f{i}", f"F{i}") for i in range(1, 25)]
-    + [(f"kp{i}", f"Pavé num. {i}") for i in range(10)]
-    + [("kpplus", "Pavé num. +"), ("kpminus", "Pavé num. -"), ("kpasterisk", "Pavé num. *"),
-       ("kpslash", "Pavé num. /"), ("kpenter", "Pavé num. Entrée"), ("kpdot", "Pavé num. .")]
+    + [(f"kp{i}", _("Pavé num. {k}").format(k=i)) for i in range(10)]
+    + [(key, _("Pavé num. {k}").format(k=sign))
+       for key, sign in (("kpplus", "+"), ("kpminus", "-"), ("kpasterisk", "*"),
+                         ("kpslash", "/"), ("kpenter", _("Entrée")), ("kpdot", "."))]
 )
 KP_LABELS = {"kpplus": "+", "kpminus": "-", "kpasterisk": "*",
-             "kpslash": "/", "kpenter": "ENTRÉE", "kpdot": "."}
+             "kpslash": "/", "kpenter": _("ENTRÉE"), "kpdot": "."}
 
 # Étape « système » de l'installation : exécutée UNE SEULE FOIS, avec mot de passe
 # (pkexec), jamais au démarrage de l'ordinateur. Aucune ouverture du stick.
 ROOT_SCRIPT = f"""set -e
 export DEBIAN_FRONTEND=noninteractive
 USER_NAME="$1"
-echo "== Installation des composants système =="
+echo "{_("== Installation des composants système ==")}"
 apt-get install -y python3-evdev python3-gi gir1.2-gtk-3.0
 modprobe uinput
 echo uinput > {MODULES_LOAD_PATH}
@@ -115,7 +118,7 @@ SUBSYSTEM=="hidraw", ATTRS{{idVendor}}=="{USB_VENDOR}", ATTRS{{idProduct}}=="{US
 EOF
 udevadm control --reload
 udevadm trigger --subsystem-match=misc --action=change
-echo "== Terminé =="
+echo "{_("== Terminé ==")}"
 """
 
 
@@ -123,7 +126,7 @@ echo "== Terminé =="
 # Réglages (mapping.json)
 # --------------------------------------------------------------------------
 def empty_mapping():
-    return {str(d): {"short": "", "long": ""} for d, _ in DIRECTIONS}
+    return {str(d): {"short": "", "long": ""} for d, _name in DIRECTIONS}
 
 
 def default_data():
@@ -169,7 +172,7 @@ def load():
             sp = saved_profile(saved, pkey)
             target = data["profiles"][pkey]
             target["process"] = str(sp.get("process") or proc)
-            for mkey, _ in MAPPINGS:
+            for mkey, _title in MAPPINGS:
                 for d, _n in DIRECTIONS:
                     entry = (sp.get(mkey) or {}).get(str(d), {})
                     target[mkey][str(d)] = {"short": entry.get("short", ""),
@@ -185,7 +188,7 @@ def check_settings_file(path):
         saved = json.load(f)
     if not isinstance(saved, dict) or not (isinstance(saved.get("profiles"), dict)
                                            or isinstance(saved.get("mapping"), dict)):
-        raise ValueError("ce fichier ne ressemble pas à une sauvegarde de réglages du HAT 2")
+        raise ValueError(_("ce fichier ne ressemble pas à une sauvegarde de réglages du HAT 2"))
     return saved
 
 
@@ -194,9 +197,9 @@ def key_label(part):
     Ne change rien à ce qui est envoyé : sert uniquement à l'affichage."""
     if part.startswith("kp"):                  # pavé numérique : nom explicite (évite « KP_End »)
         if part[2:].isdigit():
-            return "PAVÉ NUM. " + part[2:]
+            return _("PAVÉ NUM. {k}").format(k=part[2:])
         if part in KP_LABELS:
-            return "PAVÉ NUM. " + KP_LABELS[part]
+            return _("PAVÉ NUM. {k}").format(k=KP_LABELS[part])
     try:
         code = ecodes.ecodes["KEY_" + part.upper()]
         keymap = Gdk.Keymap.get_for_display(Gdk.Display.get_default())
@@ -215,7 +218,7 @@ def key_label(part):
 
 def pretty(text):
     if not text:
-        return "— rien —"
+        return _("— rien —")
     parts = text.split("+")
     return " + ".join(p.upper() if p in ("ctrl", "shift", "alt", "super") else key_label(p)
                       for p in parts)
@@ -316,7 +319,7 @@ def autostart_content():
 def tray_autostart_content():
     return ("[Desktop Entry]\n"
             "Type=Application\n"
-            "Name=HAT2 Flightdeck (icône)\n"
+            "Name=HAT2 Flightdeck (tray icon)\n"
             f"Exec=sh -c 'sleep 10 && exec python3 \"{CONFIG_GUI}\" --tray'\n"
             "X-GNOME-Autostart-enabled=true\n")
 
@@ -394,8 +397,10 @@ def desktop_dir():
 def desktop_launcher_content():
     return ("[Desktop Entry]\n"
             "Type=Application\n"
-            "Name=Raccourcis HAT 2\n"
-            "Comment=Raccourcis, contrôle du script et installation du HAT 2\n"
+            "Name=HAT 2 Shortcuts\n"
+            "Name[fr]=Raccourcis HAT 2\n"
+            "Comment=HAT 2 shortcuts, script control and installation\n"
+            "Comment[fr]=Raccourcis, contrôle du script et installation du HAT 2\n"
             f"Exec=python3 \"{CONFIG_GUI}\"\n"
             f"Icon={TRAY_ICON_NAME}\n"
             f"StartupWMClass={APP_ID}\n"
@@ -408,8 +413,10 @@ def menu_entry_content():
     return ("[Desktop Entry]\n"
             "Type=Application\n"
             "Name=HAT 2 Flightdeck\n"
-            "GenericName=Raccourcis du HAT 2\n"
-            "Comment=Raccourcis du HAT 2 (MSFS 2020 / 2024), contrôle du script et installation\n"
+            "GenericName=HAT 2 shortcuts\n"
+            "GenericName[fr]=Raccourcis du HAT 2\n"
+            "Comment=HAT 2 shortcuts (MSFS 2020 / 2024), script control and installation\n"
+            "Comment[fr]=Raccourcis du HAT 2 (MSFS 2020 / 2024), contrôle du script et installation\n"
             f"Exec=python3 \"{CONFIG_GUI}\"\n"
             f"Icon={TRAY_ICON_NAME}\n"
             f"StartupWMClass={APP_ID}\n"
@@ -477,14 +484,14 @@ def install_checks():
     except KeyError:
         in_group = active = False
     return [
-        ("Bibliothèque python3-evdev", ecodes is not None),
-        ("Module uinput (clavier virtuel)", os.path.exists("/dev/uinput")),
-        (f"Groupe « {GROUP} » créé et utilisateur ajouté", in_group),
-        ("Groupe actif dans cette session (reconnexion faite)", active),
-        ("Règle udev du stick", os.path.exists(UDEV_RULE_PATH)),
-        ("Lancement automatique à l'ouverture de session", autostart_enabled()),
-        ("Icône sur le bureau", os.path.exists(os.path.join(desktop_dir(), DESKTOP_FILE_NAME))),
-        ("Entrée dans le menu (catégorie Jeux)", os.path.exists(MENU_FILE)),
+        (_("Bibliothèque python3-evdev"), ecodes is not None),
+        (_("Module uinput (clavier virtuel)"), os.path.exists("/dev/uinput")),
+        (_("Groupe « {group} » créé et utilisateur ajouté").format(group=GROUP), in_group),
+        (_("Groupe actif dans cette session (reconnexion faite)"), active),
+        (_("Règle udev du stick"), os.path.exists(UDEV_RULE_PATH)),
+        (_("Lancement automatique à l'ouverture de session"), autostart_enabled()),
+        (_("Icône sur le bureau"), os.path.exists(os.path.join(desktop_dir(), DESKTOP_FILE_NAME))),
+        (_("Entrée dans le menu (catégorie Jeux)"), os.path.exists(MENU_FILE)),
     ]
 
 
@@ -493,7 +500,7 @@ def install_checks():
 # --------------------------------------------------------------------------
 class App(Gtk.Window):
     def __init__(self, on_tray_changed=None):
-        super().__init__(title="HAT 2 – Raccourcis, script et installation")
+        super().__init__(title=_("HAT 2 – Raccourcis, script et installation"))
         self.set_icon_name(TRAY_ICON_NAME)
         self.on_tray_changed = on_tray_changed or (lambda enabled: None)
         self.set_border_width(12)
@@ -506,12 +513,12 @@ class App(Gtk.Window):
 
         top = Gtk.Notebook()
         self.add(top)
-        top.append_page(self.build_keys_page(), Gtk.Label(label="Raccourcis"))
-        top.append_page(self.build_script_page(), Gtk.Label(label="Script"))
-        top.append_page(self.build_install_page(), Gtk.Label(label="Installation"))
+        top.append_page(self.build_keys_page(), Gtk.Label(label=_("Raccourcis")))
+        top.append_page(self.build_script_page(), Gtk.Label(label=_("Script")))
+        top.append_page(self.build_install_page(), Gtk.Label(label=_("Installation")))
 
         self.refresh()
-        self.set_status("Prêt. Chaque modification est enregistrée et appliquée immédiatement.")
+        self.set_status(_("Prêt. Chaque modification est enregistrée et appliquée immédiatement."))
         self.tick()
 
     # ======================= onglet Raccourcis ===========================
@@ -533,34 +540,35 @@ class App(Gtk.Window):
             page.pack_start(inner, True, True, 0)
             for okey, olabel, _p in PROFILES:
                 if okey != pkey:
-                    copy = Gtk.Button(label=f"Copier ici les raccourcis de {olabel}")
-                    copy.set_tooltip_text(f"Remplace les raccourcis de {plabel} "
-                                          f"par ceux de {olabel} (normal et B9 maintenu)")
+                    copy = Gtk.Button(label=_("Copier ici les raccourcis de {name}").format(
+                        name=olabel))
+                    copy.set_tooltip_text(_("Remplace les raccourcis de {dst} par ceux de {src} "
+                                            "(normal et B9 maintenu)").format(dst=plabel, src=olabel))
                     copy.connect("clicked", self.on_copy_profile, okey, pkey)
                     page.pack_start(copy, False, False, 0)
             self.sim_tabs.append_page(page, Gtk.Label(label=plabel))
         vbox.pack_start(self.sim_tabs, True, True, 0)
 
         self.layer_check = Gtk.CheckButton(
-            label="Activer la couche : tant que B9 est maintenu, le HAT 2 utilise l'onglet « B9 maintenu »")
+            label=_("Activer la couche : tant que B9 est maintenu, le HAT 2 utilise l'onglet « B9 maintenu »"))
         self.layer_check.set_active(bool(self.data["layer"]["enabled"]))
         self.layer_check.connect("toggled", self.on_layer_toggled)
         vbox.pack_start(self.layer_check, False, False, 0)
 
         self.invert_check = Gtk.CheckButton(
-            label="Inverser B9 (à cocher seulement si la couche s'active quand B9 est relâché)")
+            label=_("Inverser B9 (à cocher seulement si la couche s'active quand B9 est relâché)"))
         self.invert_check.set_active(not self.data["layer"]["pressed_when_set"])
         self.invert_check.connect("toggled", self.on_invert_toggled)
         vbox.pack_start(self.invert_check, False, False, 0)
 
         self.game_check = Gtk.CheckButton(
-            label="Envoyer les touches seulement quand un simulateur (MSFS 2020 ou 2024) est lancé")
+            label=_("Envoyer les touches seulement quand un simulateur (MSFS 2020 ou 2024) est lancé"))
         self.game_check.set_active(bool(self.data["game_filter"]["enabled"]))
         self.game_check.connect("toggled", self.on_game_toggled)
         vbox.pack_start(self.game_check, False, False, 0)
 
         row = Gtk.Box(spacing=10)
-        row.pack_start(Gtk.Label(label="Seuil clic long (secondes)", xalign=0), False, False, 0)
+        row.pack_start(Gtk.Label(label=_("Seuil clic long (secondes)"), xalign=0), False, False, 0)
         adj = Gtk.Adjustment(value=self.data["long_press_s"], lower=0.2, upper=1.5,
                              step_increment=0.05, page_increment=0.1)
         self.spin = Gtk.SpinButton(adjustment=adj, digits=2)
@@ -575,7 +583,7 @@ class App(Gtk.Window):
     def build_table(self, pkey, mkey):
         grid = Gtk.Grid(column_spacing=12, row_spacing=10)
         grid.set_border_width(10)
-        for col, title in enumerate(("Direction", "Clic court", "Clic long (maintenu)")):
+        for col, title in enumerate((_("Direction"), _("Clic court"), _("Clic long (maintenu)"))):
             lab = Gtk.Label()
             lab.set_markup(f"<b>{title}</b>")
             grid.attach(lab, col, 0, 1, 1)
@@ -587,7 +595,7 @@ class App(Gtk.Window):
                 btn.set_size_request(190, -1)
                 btn.connect("clicked", self.on_capture, pkey, mkey, d, kind)
                 clear = Gtk.Button.new_from_icon_name("edit-clear-symbolic", Gtk.IconSize.BUTTON)
-                clear.set_tooltip_text("Effacer ce raccourci")
+                clear.set_tooltip_text(_("Effacer ce raccourci"))
                 clear.connect("clicked", self.on_clear, pkey, mkey, d, kind)
                 box.pack_start(btn, True, True, 0)
                 box.pack_start(clear, False, False, 0)
@@ -611,7 +619,7 @@ class App(Gtk.Window):
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(self.data, f, indent=2, ensure_ascii=False)
         os.replace(tmp, CONFIG_PATH)
-        self.set_status("Enregistré. Le script applique le changement tout seul.")
+        self.set_status(_("Enregistré. Le script applique le changement tout seul."))
 
     def on_clear(self, _btn, pkey, mkey, d, kind):
         self.data["profiles"][pkey][mkey][str(d)][kind] = ""
@@ -623,14 +631,15 @@ class App(Gtk.Window):
         dlg = Gtk.MessageDialog(transient_for=self, modal=True,
                                 message_type=Gtk.MessageType.QUESTION,
                                 buttons=Gtk.ButtonsType.OK_CANCEL,
-                                text=f"Copier les raccourcis de {names[src]} dans {names[dst]} ?")
-        dlg.format_secondary_text(f"Les raccourcis actuels de {names[dst]} (normal et "
-                                  "B9 maintenu) seront remplacés.")
+                                text=_("Copier les raccourcis de {src} dans {dst} ?").format(
+                                    src=names[src], dst=names[dst]))
+        dlg.format_secondary_text(_("Les raccourcis actuels de {dst} (normal et B9 maintenu) "
+                                    "seront remplacés.").format(dst=names[dst]))
         ok = dlg.run() == Gtk.ResponseType.OK
         dlg.destroy()
         if not ok:
             return
-        for mkey, _ in MAPPINGS:
+        for mkey, _title in MAPPINGS:
             self.data["profiles"][dst][mkey] = json.loads(
                 json.dumps(self.data["profiles"][src][mkey]))
         self.refresh()
@@ -654,22 +663,22 @@ class App(Gtk.Window):
 
     def pick_from_list(self):
         """Choix d'une touche dans une liste, avec cases pour Ctrl / Maj / Alt / Super."""
-        dlg = Gtk.Dialog(title="Choisir une touche", transient_for=self, modal=True)
-        dlg.add_button("Annuler", Gtk.ResponseType.CANCEL)
-        dlg.add_button("Valider", Gtk.ResponseType.OK)
+        dlg = Gtk.Dialog(title=_("Choisir une touche"), transient_for=self, modal=True)
+        dlg.add_button(_("Annuler"), Gtk.ResponseType.CANCEL)
+        dlg.add_button(_("Valider"), Gtk.ResponseType.OK)
         area = dlg.get_content_area()
         area.set_spacing(10)
         area.set_border_width(12)
 
-        area.pack_start(Gtk.Label(label="Modificateurs à maintenir :", xalign=0), False, False, 0)
+        area.pack_start(Gtk.Label(label=_("Modificateurs à maintenir :"), xalign=0), False, False, 0)
         row = Gtk.Box(spacing=14)
         checks = {}
         for name, label in (("ctrl", "Ctrl"), ("shift", "Maj"), ("alt", "Alt"), ("super", "Super")):
-            checks[name] = Gtk.CheckButton(label=label)
+            checks[name] = Gtk.CheckButton(label=_(label))
             row.pack_start(checks[name], False, False, 0)
         area.pack_start(row, False, False, 0)
 
-        area.pack_start(Gtk.Label(label="Touche :", xalign=0), False, False, 0)
+        area.pack_start(Gtk.Label(label=_("Touche :"), xalign=0), False, False, 0)
         combo = Gtk.ComboBoxText()
         for key, label in KEY_CHOICES:
             combo.append(key, label)
@@ -697,11 +706,11 @@ class App(Gtk.Window):
             dlg = Gtk.MessageDialog(transient_for=self, modal=True,
                                     message_type=Gtk.MessageType.INFO,
                                     buttons=Gtk.ButtonsType.CANCEL,
-                                    text="Appuyez sur la combinaison de touches…")
-            dlg.format_secondary_text("Maintenez Ctrl / Maj / Alt si besoin, puis appuyez sur la touche.\n"
-                                      "Échap : annuler. Une touche manque sur votre clavier ?\n"
-                                      "Utilisez « Choisir dans une liste… ».")
-            dlg.add_button("Choisir dans une liste…", 1)
+                                    text=_("Appuyez sur la combinaison de touches…"))
+            dlg.format_secondary_text(_("Maintenez Ctrl / Maj / Alt si besoin, puis appuyez sur la touche.\n"
+                                        "Échap : annuler. Une touche manque sur votre clavier ?\n"
+                                        "Utilisez « Choisir dans une liste… »."))
+            dlg.add_button(_("Choisir dans une liste…"), 1)
 
             def on_key(_w, ev):
                 code = ev.hardware_keycode - 8          # X11 : code clavier = code evdev + 8
@@ -746,9 +755,9 @@ class App(Gtk.Window):
         box.pack_start(self.msg, False, False, 0)
 
         row = Gtk.Box(spacing=8, homogeneous=True)
-        self.btn_start = Gtk.Button(label="Démarrer")
-        self.btn_stop = Gtk.Button(label="Arrêter")
-        self.btn_restart = Gtk.Button(label="Redémarrer")
+        self.btn_start = Gtk.Button(label=_("Démarrer"))
+        self.btn_stop = Gtk.Button(label=_("Arrêter"))
+        self.btn_restart = Gtk.Button(label=_("Redémarrer"))
         self.btn_start.connect("clicked", self.on_start)
         self.btn_stop.connect("clicked", self.on_stop)
         self.btn_restart.connect("clicked", self.on_restart)
@@ -757,7 +766,7 @@ class App(Gtk.Window):
         box.pack_start(row, False, False, 0)
 
         auto = Gtk.Box(spacing=10)
-        auto.pack_start(Gtk.Label(label="Lancer automatiquement à l'ouverture de session",
+        auto.pack_start(Gtk.Label(label=_("Lancer automatiquement à l'ouverture de session"),
                                   xalign=0), True, True, 0)
         self.switch = Gtk.Switch()
         self.switch.set_active(autostart_enabled())
@@ -766,7 +775,7 @@ class App(Gtk.Window):
         box.pack_start(auto, False, False, 0)
 
         self.tray_check = Gtk.CheckButton(
-            label="Afficher l'icône dans la barre des tâches quand le script tourne")
+            label=_("Afficher l'icône dans la barre des tâches quand le script tourne"))
         self.tray_check.set_active(bool(self.data["tray_icon"]["enabled"]))
         self.tray_check.connect("toggled", self.on_tray_toggled)
         box.pack_start(self.tray_check, False, False, 0)
@@ -800,7 +809,7 @@ class App(Gtk.Window):
         try:
             set_autostart(switch.get_active())
         except OSError as exc:
-            self.msg.set_text(f"Impossible de modifier le démarrage automatique : {exc}")
+            self.msg.set_text(_("Impossible de modifier le démarrage automatique : {exc}").format(exc=exc))
 
     # ======================= onglet Installation =========================
     def build_install_page(self):
@@ -808,25 +817,25 @@ class App(Gtk.Window):
         box.set_border_width(10)
 
         intro = Gtk.Label(
-            label="Pour un Linux neuf (ou après avoir déplacé ce dossier) : le bouton ci-dessous "
-                  "installe les composants système (mot de passe demandé, une seule fois), "
-                  "active le lancement automatique, crée l'icône du bureau et l'entrée du menu. "
-                  "Le stick n'est jamais ouvert pendant l'installation.", xalign=0)
+            label=_("Pour un Linux neuf (ou après avoir déplacé ce dossier) : le bouton ci-dessous "
+                    "installe les composants système (mot de passe demandé, une seule fois), "
+                    "active le lancement automatique, crée l'icône du bureau et l'entrée du menu. "
+                    "Le stick n'est jamais ouvert pendant l'installation."), xalign=0)
         intro.set_line_wrap(True)
         intro.set_max_width_chars(60)
         box.pack_start(intro, False, False, 0)
 
         self.check_labels = []
-        for _ in install_checks():
+        for _check in install_checks():
             lab = Gtk.Label(xalign=0)
             self.check_labels.append(lab)
             box.pack_start(lab, False, False, 0)
 
-        self.btn_install = Gtk.Button(label="Tout installer / réparer (mot de passe demandé)")
+        self.btn_install = Gtk.Button(label=_("Tout installer / réparer (mot de passe demandé)"))
         self.btn_install.connect("clicked", self.on_install)
         box.pack_start(self.btn_install, False, False, 0)
 
-        btn_icon = Gtk.Button(label="Créer l'icône sur le bureau et l'entrée du menu")
+        btn_icon = Gtk.Button(label=_("Créer l'icône sur le bureau et l'entrée du menu"))
         btn_icon.connect("clicked", self.on_icon)
         box.pack_start(btn_icon, False, False, 0)
 
@@ -840,8 +849,8 @@ class App(Gtk.Window):
         box.pack_start(scroll, True, True, 0)
 
         row = Gtk.Box(spacing=8, homogeneous=True)
-        btn_export = Gtk.Button(label="Exporter mes réglages…")
-        btn_import = Gtk.Button(label="Importer des réglages…")
+        btn_export = Gtk.Button(label=_("Exporter mes réglages…"))
+        btn_import = Gtk.Button(label=_("Importer des réglages…"))
         btn_export.connect("clicked", self.on_export)
         btn_import.connect("clicked", self.on_import)
         row.pack_start(btn_export, True, True, 0)
@@ -859,15 +868,15 @@ class App(Gtk.Window):
         if self.install_proc is not None:
             return
         self.log_view.get_buffer().set_text("")
-        self.log("Demande du mot de passe administrateur…\n")
+        self.log(_("Demande du mot de passe administrateur…\n"))
         try:
             self.install_proc = subprocess.Popen(
                 ["pkexec", "/bin/sh", "-c", ROOT_SCRIPT, "sh", getpass.getuser()],
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         except OSError as exc:
-            self.log(f"Impossible de lancer pkexec ({exc}).\n"
-                     "Installez-le avec :  sudo apt install pkexec\n"
-                     "ou suivez les commandes du fichier REINSTALLATION_HAT2.txt.\n")
+            self.log(_("Impossible de lancer pkexec ({exc}).\n"
+                       "Installez-le avec :  sudo apt install pkexec\n"
+                       "ou suivez les commandes du fichier REINSTALLATION_HAT2.txt.\n").format(exc=exc))
             return
         self.btn_install.set_sensitive(False)
         GLib.io_add_watch(self.install_proc.stdout.fileno(), GLib.IO_IN | GLib.IO_HUP,
@@ -884,10 +893,10 @@ class App(Gtk.Window):
         if code == 0:
             self.finish_user_install()
         elif code in (126, 127):
-            self.log("\nAuthentification annulée ou refusée : rien n'a été modifié.\n")
+            self.log(_("\nAuthentification annulée ou refusée : rien n'a été modifié.\n"))
         else:
-            self.log(f"\nL'installation a échoué (code {code}). Lisez les messages ci-dessus "
-                     "(connexion Internet nécessaire pour télécharger python3-evdev).\n")
+            self.log(_("\nL'installation a échoué (code {code}). Lisez les messages ci-dessus "
+                       "(connexion Internet nécessaire pour télécharger python3-evdev).\n").format(code=code))
         self.tick()
         return False
 
@@ -896,44 +905,44 @@ class App(Gtk.Window):
         try:
             set_autostart(True)
             self.switch.set_active(True)
-            self.log("\nLancement automatique activé.\n")
-            self.log(f"Icône créée : {create_desktop_launcher()}\n")
-            self.log(f"Entrée du menu créée : {create_menu_entry()}\n")
+            self.log(_("\nLancement automatique activé.\n"))
+            self.log(_("Icône créée : {path}\n").format(path=create_desktop_launcher()))
+            self.log(_("Entrée du menu créée : {path}\n").format(path=create_menu_entry()))
             if not os.path.exists(CONFIG_PATH):
                 self.save()
         except OSError as exc:
-            self.log(f"\nÉtape finale incomplète : {exc}\n")
-        self.log("\nTerminé. IMPORTANT : fermez votre session puis rouvrez-la, et "
-                 "débranchez/rebranchez le stick, pour que les droits d'accès prennent effet.\n")
+            self.log(_("\nÉtape finale incomplète : {exc}\n").format(exc=exc))
+        self.log(_("\nTerminé. IMPORTANT : fermez votre session puis rouvrez-la, et "
+                   "débranchez/rebranchez le stick, pour que les droits d'accès prennent effet.\n"))
 
     def on_icon(self, _b):
         try:
-            self.log(f"Icône créée : {create_desktop_launcher()}\n")
-            self.log(f"Entrée du menu créée : {create_menu_entry()}\n")
+            self.log(_("Icône créée : {path}\n").format(path=create_desktop_launcher()))
+            self.log(_("Entrée du menu créée : {path}\n").format(path=create_menu_entry()))
         except OSError as exc:
-            self.log(f"Impossible de créer l'icône : {exc}\n")
+            self.log(_("Impossible de créer l'icône : {exc}\n").format(exc=exc))
         self.tick()
 
     def on_export(self, _b):
-        dlg = Gtk.FileChooserDialog(title="Exporter mes réglages", transient_for=self,
+        dlg = Gtk.FileChooserDialog(title=_("Exporter mes réglages"), transient_for=self,
                                     action=Gtk.FileChooserAction.SAVE)
-        dlg.add_buttons("Annuler", Gtk.ResponseType.CANCEL, "Enregistrer", Gtk.ResponseType.OK)
-        dlg.set_current_name("hat2-reglages.json")
+        dlg.add_buttons(_("Annuler"), Gtk.ResponseType.CANCEL, _("Enregistrer"), Gtk.ResponseType.OK)
+        dlg.set_current_name("hat2-reglages.json" if LANG == "fr" else "hat2-settings.json")
         dlg.set_do_overwrite_confirmation(True)
         if dlg.run() == Gtk.ResponseType.OK:
             target = dlg.get_filename()
             try:
                 self.save()
                 shutil.copyfile(CONFIG_PATH, target)
-                self.log(f"Réglages exportés vers {target}\n")
+                self.log(_("Réglages exportés vers {path}\n").format(path=target))
             except OSError as exc:
-                self.log(f"Export impossible : {exc}\n")
+                self.log(_("Export impossible : {exc}\n").format(exc=exc))
         dlg.destroy()
 
     def on_import(self, _b):
-        dlg = Gtk.FileChooserDialog(title="Importer des réglages", transient_for=self,
+        dlg = Gtk.FileChooserDialog(title=_("Importer des réglages"), transient_for=self,
                                     action=Gtk.FileChooserAction.OPEN)
-        dlg.add_buttons("Annuler", Gtk.ResponseType.CANCEL, "Ouvrir", Gtk.ResponseType.OK)
+        dlg.add_buttons(_("Annuler"), Gtk.ResponseType.CANCEL, _("Ouvrir"), Gtk.ResponseType.OK)
         if dlg.run() == Gtk.ResponseType.OK:
             source = dlg.get_filename()
             try:
@@ -943,9 +952,9 @@ class App(Gtk.Window):
                 shutil.copyfile(source, tmp)
                 os.replace(tmp, CONFIG_PATH)
                 self.reload_settings()
-                self.log(f"Réglages importés depuis {source}\n")
+                self.log(_("Réglages importés depuis {path}\n").format(path=source))
             except (OSError, ValueError) as exc:
-                self.log(f"Import impossible : {exc}\n")
+                self.log(_("Import impossible : {exc}\n").format(exc=exc))
         dlg.destroy()
 
     def reload_settings(self):
@@ -963,14 +972,14 @@ class App(Gtk.Window):
         if running is None:
             running = bool(script_pids())
         if running:
-            self.state.set_markup("<span foreground='#3fb950'>●</span>  <b>Script en marche</b>")
+            self.state.set_markup("<span foreground='#3fb950'>●</span>  <b>" + _("Script en marche") + "</b>")
         else:
-            self.state.set_markup("<span foreground='#f85149'>●</span>  <b>Script arrêté</b>")
+            self.state.set_markup("<span foreground='#f85149'>●</span>  <b>" + _("Script arrêté") + "</b>")
         self.btn_start.set_sensitive(not running)
         self.btn_stop.set_sensitive(running)
         self.btn_restart.set_sensitive(running)
         last = last_log_line()
-        self.msg.set_text(f"Dernier message : {last}" if last else "")
+        self.msg.set_text(_("Dernier message : {msg}").format(msg=last) if last else "")
         if self.get_visible():                             # inutile de tout vérifier fenêtre cachée
             self.show_detected(detect_game(self.data["profiles"]))
             for lab, (text, ok) in zip(self.check_labels, install_checks()):
@@ -987,26 +996,27 @@ class App(Gtk.Window):
         for index, (pkey, plabel, _proc) in enumerate(PROFILES):
             if pkey == key:
                 self.detected_label.set_markup(
-                    f"<span foreground='#3fb950'>●</span>  Simulateur lancé : <b>{plabel}</b> "
-                    "(ses raccourcis sont utilisés)")
+                    "<span foreground='#3fb950'>●</span>  "
+                    + _("Simulateur lancé : <b>{name}</b> (ses raccourcis sont utilisés)").format(
+                        name=GLib.markup_escape_text(plabel)))
                 self.sim_tabs.set_current_page(index)
                 return
         self.detected_label.set_markup(
-            "<span foreground='#8b949e'>●</span>  Aucun simulateur lancé "
-            "(choisissez l'onglet du simulateur à régler)")
+            "<span foreground='#8b949e'>●</span>  " + GLib.markup_escape_text(
+                _("Aucun simulateur lancé (choisissez l'onglet du simulateur à régler)")))
 
 
 class Tray:
     """Icône de la zone de notification (XApp sous Cinnamon, icône GTK classique sinon)."""
 
-    TOOLTIP = "HAT 2 – script actif (cliquer pour ouvrir)"
+    TOOLTIP = _("HAT 2 – script actif (cliquer pour ouvrir)")
 
     def __init__(self, on_open, on_stop, on_quit):
         menu = Gtk.Menu()
-        for label, callback in (("Ouvrir HAT 2…", on_open),
-                                ("Arrêter le script", on_stop),
+        for label, callback in ((_("Ouvrir HAT 2…"), on_open),
+                                (_("Arrêter le script"), on_stop),
                                 (None, None),
-                                ("Quitter (icône et fenêtre)", on_quit)):
+                                (_("Quitter (icône et fenêtre)"), on_quit)):
             if label is None:
                 item = Gtk.SeparatorMenuItem()
             else:
