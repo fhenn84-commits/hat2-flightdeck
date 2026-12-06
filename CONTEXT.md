@@ -108,6 +108,10 @@ simulateur et détection automatique du simulateur lancé.
   simulateur n'est lancé (filtre désactivé → profil MSFS 2020 par défaut).
 - `fire()` : envoi des touches avec le timing ci-dessus.
 - Modes : `--list`, `--probe`, `--buttons`, `--dry`, `--path`, `--config`.
+- **Une seule copie** (déc. 2026) : `single_instance_lock()` pose un `flock` sur
+  `$XDG_RUNTIME_DIR/hat2-pa.lock` (sinon `~/.cache`) ; une 2e copie s'arrête aussitôt avec un
+  message. Verrou libéré automatiquement à l'arrêt, même en cas de plantage. Pas de verrou en
+  `--dry`. SIGTERM → sortie propre (le clavier virtuel uinput est refermé).
 
 ### `hat2_i18n.py` (traductions)
 - Langue choisie au lancement : français si `LANGUAGE` / `LC_ALL` / `LC_MESSAGES` / `LANG`
@@ -125,7 +129,8 @@ simulateur et détection automatique du simulateur lancé.
   « Simulateur lancé » (la fenêtre ouvre seule l'onglet du simulateur détecté) ; capture par
   `key-press-event` (`hardware_keycode - 8`), `pick_from_list`, `key_label` / `pretty` ; cases :
   couche B9, inversion de B9, filtre « simulateur lancé », seuil de clic long (communs aux deux).
-- Onglet **Script** : `script_pids`, `start`, `stop` (SIGTERM puis SIGKILL), démarrage automatique
+- Onglet **Script** : `script_pids`, `start`, `stop` (SIGTERM puis SIGKILL, puis attente
+  de la disparition réelle de l'ancienne copie avant « Redémarrer »), démarrage automatique
   (`set_autostart` écrit **deux** fichiers : script + icône), case « Afficher l'icône… ».
 - Onglet **Installation** : `ROOT_SCRIPT` exécuté **une seule fois** via `pkexec` (installe
   python3-evdev, python3-gi, gir1.2-gtk-3.0 ; module uinput ; groupe `flightstick` ; règle udev) ;
@@ -191,11 +196,17 @@ une réinstallation complète sur un Linux neuf ; **(déc. 2026)** icône correc
 groupée des fenêtres, entrée du menu Mint, profils MSFS 2020 / MSFS 2024 avec détection
 automatique (testés ici avec bouchons et faux stick, à valider en vrai).
 
+**Validé le 06/12/2026 :** sécurité « une seule copie » (2e copie refusée à la main, une seule
+copie après « Redémarrer », « Démarrer » grisé quand le script tourne). Origine : deux copies vues
+en même temps (lancement automatique + utilitaire), ce qui envoyait chaque raccourci deux fois.
+
 ## 10. Reste à faire / idées
 
 - Confirmer les points ci-dessus.
 - **X-Plane 12** (Steam, version Linux native) : prévu plus tard ; trouver le nom du processus
   (`pgrep -af`) puis ajouter une ligne à `PROFILES` dans les deux fichiers (les profils existent).
+- Éviter **Ctrl+Maj+K** et **Ctrl+Maj+L** dans les raccourcis : la partie « clavier » de la
+  manette des gaz (event24) les envoie déjà avec les boutons de son écran.
 - Autres idées possibles : couches avec d'autres boutons ; support d'un autre stick (valeurs
   matérielles en dur) ; licence du dépôt.
 

@@ -41,6 +41,8 @@ EN = {
     "layer.byte doit être entre 0 et {max}": "layer.byte must be between 0 and {max}",
     "layer.mask doit être entre 1 et 255": "layer.mask must be between 1 and 255",
     "Raccourcis rechargés.": "Shortcuts reloaded.",
+    "hat2_pa.py tourne déjà : cette nouvelle copie s'arrête.":
+        "hat2_pa.py is already running: this new copy stops.",
     "Configuration invalide, anciens raccourcis conservés : {exc}":
         "Invalid settings, previous shortcuts kept: {exc}",
     "Plusieurs nodes hidraw correspondent. Lancez d'abord :  python3 hat2_pa.py --probe\n"

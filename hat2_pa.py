@@ -14,6 +14,8 @@ HAT 2 (Turtle Beach VelocityOne Flightdeck) -> raccourcis clavier (uinput).
 - Les raccourcis sont lus dans ~/.config/hat2-pa/mapping.json (édité avec
   hat2_pa_config.py) et RECHARGÉS AUTOMATIQUEMENT quand le fichier change :
   on peut modifier les touches en plein vol, sans rien redémarrer.
+- Une seule copie du script à la fois (fichier verrou) : une deuxième copie lancée par
+  erreur s'arrête aussitôt, pour qu'aucun raccourci ne soit envoyé deux fois.
 
 Usage :
   python3 hat2_pa.py --list            # liste les nodes hidraw
@@ -24,11 +26,13 @@ Usage :
   python3 hat2_pa.py --path /dev/hidraw7
 """
 import argparse
+import fcntl
 import glob
 import json
 import os
 import re
 import select
+import signal
 import sys
 import time
 
@@ -58,6 +62,11 @@ MODIFIER_CODES = {29, 97, 42, 54, 56, 100, 125, 126}   # Ctrl, Maj, Alt, Alt Gr,
 # 1 = Haut, 5 = Bas, 7 = Gauche, 3 = Droite
 DIRECTIONS = (1, 5, 7, 3)
 CONFIG_PATH = os.path.expanduser("~/.config/hat2-pa/mapping.json")
+# Fichier verrou « une seule copie du script » : rangé dans le dossier temporaire de la
+# session (/run/user/<uid>), sinon dans ~/.cache. Le verrou disparaît tout seul quand le
+# script s'arrête, même s'il plante : jamais de verrou « oublié » à effacer à la main.
+LOCK_PATH = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or os.path.expanduser("~/.cache"),
+                         "hat2-pa.lock")
 
 # Simulateurs reconnus : (clé dans mapping.json, nom affiché, programme du jeu sous Proton).
 # Le premier sert aussi de profil par défaut quand le filtre « jeu lancé » est désactivé.
@@ -179,6 +188,21 @@ class Config:
         except Exception as exc:   # fichier invalide : on garde les anciens raccourcis
             print(_("Configuration invalide, anciens raccourcis conservés : {exc}").format(exc=exc),
                   flush=True)
+
+
+def single_instance_lock():
+    """Prend le verrou « une seule copie ». Retourne le fichier ouvert (à garder ouvert tant que
+    le script tourne), ou None si une autre copie de hat2_pa.py tourne déjà."""
+    os.makedirs(os.path.dirname(LOCK_PATH), exist_ok=True)
+    fd = os.open(LOCK_PATH, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)   # NB = ne pas attendre : réponse immédiate
+    except BlockingIOError:
+        os.close(fd)
+        return None
+    os.ftruncate(fd, 0)
+    os.write(fd, f"{os.getpid()}\n".encode())          # PID noté pour information
+    return fd
 
 
 def list_hidraw():
@@ -437,6 +461,18 @@ def main():
     if args.buttons:
         buttons()
         return
+
+    # Une seule copie à la fois (sinon chaque raccourci serait envoyé deux fois).
+    # Le mode --dry n'envoie aucune touche : il reste utilisable à côté du script.
+    lock = None
+    if not args.dry:
+        lock = single_instance_lock()
+        if lock is None:
+            sys.exit(_("hat2_pa.py tourne déjà : cette nouvelle copie s'arrête."))
+
+    # Arrêt demandé par l'utilitaire (SIGTERM) : on sort proprement, comme avec Ctrl+C,
+    # pour que le clavier virtuel soit bien fermé.
+    signal.signal(signal.SIGTERM, lambda _sig, _frame: sys.exit(0))
 
     try:
         cfg = Config(args.config)

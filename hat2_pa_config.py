@@ -306,6 +306,11 @@ def stop(timeout=3.0):
             os.kill(pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+    # on attend que l'ancienne copie ait vraiment disparu : sinon « Redémarrer » lancerait la
+    # nouvelle copie trop tôt, et le verrou de hat2_pa.py la refuserait
+    end = time.monotonic() + 2.0
+    while script_pids() and time.monotonic() < end:
+        time.sleep(0.1)
 
 
 def autostart_content():
