@@ -42,7 +42,7 @@ simulateur et détection automatique du simulateur lancé.
   (sauvegarde du 06/12/2026 : `/mnt/Commun/sauvegarde-xplane12-preferences-2026-12-06`).
   Stick + manette des gaz Turtle Beach stabilisés dans X-Plane le 06/12 : **ne pas les perturber**.
 - MSFS 2020 en Proton 9.0-4, MSFS 2024 en GE-Proton11-16 : **ne pas changer**.
-- Dossier d'installation local : `~/HAT2` (les **trois** fichiers Python ensemble).
+- Dossier d'installation local : `~/Projets/HAT2` (les **trois** fichiers Python ensemble).
 - Diffusion prévue sur **flightsim.to** → l'outil est bilingue (voir §6, `hat2_i18n.py`).
 - Réglages : `~/.config/hat2-pa/mapping.json` ; journal : `~/.cache/hat2-pa.log`.
 - Compte GitHub : **`iky-tg`** (renommé le 06/12/2026, anciennement `fhenn84-commits` ; GitHub
@@ -283,6 +283,6 @@ bouton « Tout désinstaller… ».
    `https://raw.githubusercontent.com/iky-tg/hat2-flightdeck/main/CONTEXT.md`
    (ou coller son contenu).
 2. Si une modification du code est demandée, coller le fichier concerné (`hat2_pa.py` ou
-   `hat2_pa_config.py`) : Claude renverra des fichiers complets prêts à remplacer dans `~/HAT2`.
+   `hat2_pa_config.py`) : Claude renverra des fichiers complets prêts à remplacer dans `~/Projets/HAT2`.
 3. Après la modification : tester, puis `git add .` / `git commit -m "…"` / `git push`, et mettre à
    jour ce fichier si l'état a changé.
