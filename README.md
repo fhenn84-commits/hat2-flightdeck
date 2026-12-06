@@ -1,13 +1,16 @@
 # HAT 2 Flightdeck – raccourcis clavier pour Linux
 
+*English version: [README.en.md](README.en.md)*
+
 Outil Linux qui permet au « chapeau chinois » **HAT 2** du stick
 **Turtle Beach VelocityOne Flightdeck** de déclencher des raccourcis clavier,
 par exemple pour piloter le pilote automatique de **Microsoft Flight Simulator 2020 et 2024**
-(Steam / Proton).
+(Steam / Proton) et de **X-Plane 12** (version Linux native).
 
 Sous Linux, ce HAT n'est pas vu par la couche joystick classique (evdev/joydev) :
 il envoie ses données uniquement sur le flux USB brut (`hidraw`). Cet outil lit ce flux
-et le traduit en touches de clavier virtuelles (`uinput`).
+et le traduit en touches de clavier virtuelles (`uinput`) pour MSFS, ou en **commandes X-Plane**
+envoyées en réseau local (UDP) pour X-Plane 12.
 
 > Testé sur Linux Mint 22.3 (Cinnamon, X11), portable Acer Nitro, MSFS 2020 sous
 > Proton 9.0 (Beta). Les identifiants USB sont codés pour ce stick (`10f5:7084`).
@@ -18,9 +21,16 @@ et le traduit en touches de clavier virtuelles (`uinput`).
 - **Clics courts et longs** (seuil réglable, 0,4 s par défaut) sur les 4 directions du HAT 2.
 - **Couche « B9 maintenu »** : tant que le bouton B9 est maintenu, le HAT 2 utilise un autre jeu
   de raccourcis (8 actions de plus).
-- **Un jeu de raccourcis par simulateur** (MSFS 2020 et MSFS 2024) : le simulateur lancé est
-  détecté tout seul (`FlightSimulator.exe` / `FlightSimulator2024.exe`) ; aucune touche n'est
-  envoyée si aucun simulateur n'est lancé, pour ne pas gêner un autre jeu.
+- **Un jeu de raccourcis par simulateur** (MSFS 2020, MSFS 2024 et X-Plane 12) : le simulateur
+  lancé est détecté tout seul (`FlightSimulator.exe` / `FlightSimulator2024.exe` /
+  `X-Plane-x86_64`) ; rien n'est envoyé si aucun simulateur n'est lancé, pour ne pas gêner
+  un autre jeu.
+- **X-Plane 12 : commandes X-Plane plutôt que touches.** Chaque direction du HAT 2 déclenche une
+  commande X-Plane (ex. `sim/autopilot/heading_up`), envoyée en UDP à `127.0.0.1`, port 49000
+  (message `CMND`). Aucun conflit avec les raccourcis clavier de X-Plane, fonctionne même si sa
+  fenêtre n'a pas le focus. Liste des commandes courantes du pilote automatique dans la fenêtre,
+  saisie libre pour les commandes propres à un avion, bouton « Essayer maintenant ».
+  Dans X-Plane : *Settings > Network*, « Accept incoming connections » doit être activé.
 - **Entrée dans le menu Mint** (catégorie Jeux) et icône correcte dans la liste des fenêtres.
 - **Fenêtre de réglage graphique** (GTK 3), trois onglets :
   - *Raccourcis* : on clique sur un bouton puis on appuie sur la combinaison voulue,
@@ -41,7 +51,12 @@ Une version précédente, lancée en root au démarrage, a fait « disjoncter »
 - le script tourne **dans la session de l'utilisateur**, jamais en root, jamais au boot ;
 - il ouvre le stick en **lecture seule** (`O_RDONLY`), sans `write` ni `grab` ;
 - l'accès au stick passe par un **groupe dédié** (`flightstick`) via une règle udev limitée à ce stick ;
-- le clavier virtuel `uinput` est le seul périphérique créé.
+- le clavier virtuel `uinput` est le seul périphérique créé : **aucune manette virtuelle**
+  (un doublon du stick fait oublier ses réglages à X-Plane) ;
+- pour X-Plane, les commandes partent en UDP vers l'ordinateur lui-même (`127.0.0.1`) ;
+- **Ctrl+Maj+K** et **Ctrl+Maj+L** déclenchent un avertissement dans la fenêtre : avec la
+  programmation actuelle, des boutons de l'écran de la manette des gaz les envoient déjà
+  (programmation modifiable avec l'utilitaire Turtle Beach).
 
 ## Installation rapide
 
@@ -79,6 +94,7 @@ python3 hat2_pa.py --list      # liste les nodes hidraw
 python3 hat2_pa.py --probe     # montre quel node réagit au HAT 2
 python3 hat2_pa.py --buttons   # trouve où se cache un bouton (ex. B9)
 python3 hat2_pa.py --dry       # affiche les actions sans envoyer de touches
+python3 hat2_pa.py --xp-cmd sim/autopilot/heading_up   # envoie 1 commande à X-Plane (test)
 ```
 
 ## Adapter à un autre stick
@@ -97,7 +113,7 @@ Valeurs de ce stick : HAT 2 sur l'interface `input0`, reports de 55 octets, octe
   « MSFS lancé », fenêtre de réglage, démarrage automatique, icône de la barre des tâches,
   déplacement du dossier.
 - Pas encore validé : le bouton « Tout installer / réparer » sur un Linux neuf, l'export /
-  l'import des réglages, X-Plane 12 (prévu plus tard).
+  l'import des réglages, X-Plane 12 (ajouté, à tester en vol).
 - MSFS 2020 n'a pas de commande VNAV assignable à une touche (voir `CONTEXT.md`).
 
 ## Licence

@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 """
-HAT 2 (Turtle Beach VelocityOne Flightdeck) -> raccourcis clavier (uinput).
+HAT 2 (Turtle Beach VelocityOne Flightdeck) -> raccourcis clavier (uinput) ou commandes X-Plane (UDP).
 
 - Tourne en espace utilisateur (session Cinnamon), jamais en root.
 - hidraw ouvert en LECTURE SEULE, non bloquante : aucun write, aucun grab.
 - Clavier virtuel uinput : seul ce périphérique est créé, le stick reste intact.
-- Un jeu de raccourcis par simulateur (profils « MSFS 2020 » et « MSFS 2024 ») : le script
-  détecte tout seul quel simulateur est lancé (FlightSimulator.exe ou FlightSimulator2024.exe)
-  et utilise ses raccourcis. Aucun simulateur lancé = aucune touche envoyée, donc aucune
-  interférence avec un autre jeu (réglable dans mapping.json : game_filter).
+- Un jeu de raccourcis par simulateur (profils « MSFS 2020 », « MSFS 2024 » et « X-Plane 12 ») :
+  le script détecte tout seul quel simulateur est lancé (FlightSimulator.exe,
+  FlightSimulator2024.exe ou X-Plane-x86_64) et utilise ses raccourcis. Aucun simulateur lancé =
+  rien n'est envoyé, donc aucune interférence avec un autre jeu (mapping.json : game_filter).
+- MSFS : des touches clavier (clavier virtuel uinput).
+  X-Plane 12 : des COMMANDES X-Plane (ex. sim/autopilot/heading_up) envoyées en UDP local
+  (message « CMND » vers 127.0.0.1, port 49000 par défaut). Aucun raccourci clavier, aucun
+  conflit avec les touches de X-Plane, fonctionne même si la fenêtre de X-Plane n'a pas le focus.
+  Aucune manette virtuelle n'est créée : les réglages de manettes de X-Plane ne sont pas touchés.
 - Couche optionnelle : tant que le bouton B9 est maintenu, le HAT 2 utilise un autre
   jeu de raccourcis (réglé dans l'utilitaire, onglet « B9 maintenu »).
 - Les raccourcis sont lus dans ~/.config/hat2-pa/mapping.json (édité avec
@@ -24,6 +29,7 @@ Usage :
   python3 hat2_pa.py --dry             # affiche les actions sans envoyer de touches
   python3 hat2_pa.py                   # mode normal
   python3 hat2_pa.py --path /dev/hidraw7
+  python3 hat2_pa.py --xp-cmd sim/autopilot/heading_up   # test : envoie 1 commande à X-Plane
 """
 import argparse
 import fcntl
@@ -33,6 +39,7 @@ import os
 import re
 import select
 import signal
+import socket
 import sys
 import time
 
@@ -68,10 +75,17 @@ CONFIG_PATH = os.path.expanduser("~/.config/hat2-pa/mapping.json")
 LOCK_PATH = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or os.path.expanduser("~/.cache"),
                          "hat2-pa.lock")
 
-# Simulateurs reconnus : (clé dans mapping.json, nom affiché, programme du jeu sous Proton).
+# Simulateurs reconnus : (clé dans mapping.json, nom affiché, programme du jeu).
 # Le premier sert aussi de profil par défaut quand le filtre « jeu lancé » est désactivé.
+# Doit rester identique à PROFILES dans hat2_pa_config.py.
 PROFILES = (("msfs2020", "MSFS 2020", "FlightSimulator.exe"),
-            ("msfs2024", "MSFS 2024", "FlightSimulator2024.exe"))
+            ("msfs2024", "MSFS 2024", "FlightSimulator2024.exe"),
+            ("xplane12", "X-Plane 12", "X-Plane-x86_64"))
+# Profils qui envoient des commandes X-Plane (UDP) au lieu de touches clavier.
+XPLANE_PROFILES = {"xplane12"}
+XPLANE_HOST = "127.0.0.1"   # X-Plane tourne sur ce même ordinateur
+XPLANE_PORT = 49000         # « Port we receive on » de X-Plane (Réglages > Réseau)
+XP_CMD_RE = re.compile(r"^[A-Za-z0-9_.\-]+(/[A-Za-z0-9_.\-]+)+$")   # ex. sim/autopilot/heading_up
 # --------------------------------------------------------------------------
 
 ALIASES = {
@@ -95,6 +109,29 @@ def parse_combo(text):
     return (text, codes)
 
 
+def parse_command(text):
+    """'sim/autopilot/heading_up' -> (texte, texte). Vide -> (texte, None)."""
+    text = (text or "").strip()
+    if not text:
+        return ("", None)
+    if not XP_CMD_RE.match(text):
+        raise ValueError(_("Commande X-Plane invalide : '{text}' (exemple : sim/autopilot/heading_up)")
+                         .format(text=text))
+    return (text, text)
+
+
+def xplane_port(value):
+    port = int(value if value not in (None, "") else XPLANE_PORT)
+    if not 1 <= port <= 65535:
+        raise ValueError(_("udp_port doit être entre 1 et 65535"))
+    return port
+
+
+def send_xplane(sock, port, command):
+    """Envoie UNE commande à X-Plane : « CMND » + octet nul + nom de la commande."""
+    sock.sendto(b"CMND\0" + command.encode("ascii") + b"\0", (XPLANE_HOST, port))
+
+
 def default_config():
     def empty():
         return {str(d): {"short": "", "long": ""} for d in DIRECTIONS}
@@ -102,7 +139,8 @@ def default_config():
             # B9 : octet 21, bit 1 du report (trouvé avec --buttons)
             "layer": {"enabled": False, "byte": 21, "mask": 1, "pressed_when_set": True},
             "game_filter": {"enabled": True},
-            "profiles": {key: {"process": proc, "mapping": empty(), "mapping_layer": empty()}
+            "profiles": {key: dict({"process": proc, "mapping": empty(), "mapping_layer": empty()},
+                                   **({"udp_port": XPLANE_PORT} if key in XPLANE_PROFILES else {}))
                          for key, _label, proc in PROFILES}}
 
 
@@ -128,7 +166,7 @@ class Config:
         self.path = path
         self.mtime = None
         self.long_s = DEFAULT_LONG_PRESS_S
-        self.profiles = {}    # clé -> {"label", "process", "acts", "acts_layer"}
+        self.profiles = {}    # clé -> {"label", "process", "xplane", "port", "acts", "acts_layer"}
         self.layer = None     # None = couche désactivée
         self.filter_on = True # False = envoyer les touches même sans simulateur lancé
         if not os.path.exists(path):
@@ -145,20 +183,24 @@ class Config:
         long_s = float(data.get("long_press_s", DEFAULT_LONG_PRESS_S))
         if not 0.1 <= long_s <= 3.0:
             raise ValueError(_("long_press_s doit être entre 0.1 et 3.0"))
-        def build(mapping):
+        def build(mapping, parse):
             res = {}
             for d in DIRECTIONS:
                 entry = (mapping or {}).get(str(d), {})
-                res[d] = [parse_combo(entry.get("short")), parse_combo(entry.get("long"))]
+                res[d] = [parse(entry.get("short")), parse(entry.get("long"))]
             return res
 
         profiles = {}
         for key, label, default_proc in PROFILES:
             raw_p = raw_profile(data, key)
+            xplane = key in XPLANE_PROFILES
+            parse = parse_command if xplane else parse_combo
             profiles[key] = {"label": label,
                              "process": str(raw_p.get("process") or default_proc).strip(),
-                             "acts": build(raw_p.get("mapping")),
-                             "acts_layer": build(raw_p.get("mapping_layer"))}
+                             "xplane": xplane,
+                             "port": xplane_port(raw_p.get("udp_port")) if xplane else None,
+                             "acts": build(raw_p.get("mapping"), parse),
+                             "acts_layer": build(raw_p.get("mapping_layer"), parse)}
         layer = None
         raw = data.get("layer") or {}
         if raw.get("enabled"):
@@ -273,9 +315,24 @@ def layer_is_on(cfg, data):
     return bit_set == layer["pressed_when_set"]
 
 
-def fire(ui, action, label):
+def fire_xplane(out, action, label, port):
+    """X-Plane : envoie la commande en UDP (rien n'est envoyé en mode --dry)."""
+    text, command = action
+    if out.dry:
+        print(f"[dry] {label} -> {text or _('(rien)')}", flush=True)
+        return
+    if not command:
+        return
+    try:
+        send_xplane(out.sock, port, command)
+    except OSError as exc:    # ne doit jamais faire croire que le STICK est perdu
+        print(_("Envoi à X-Plane impossible ({exc}).").format(exc=exc), flush=True)
+
+
+def fire(out, action, label):
+    ui = out.ui
     text, codes = action
-    if ui is None:
+    if out.dry:
         print(f"[dry] {label} -> {text or _('(rien)')}", flush=True)
         return
     if not codes:
@@ -299,7 +356,15 @@ def fire(ui, action, label):
         press(mods, 0)                 # 5) modificateurs relâchés en dernier
 
 
-def run(path, ui, cfg):
+class Output:
+    """Ce qui sort du script : clavier virtuel (MSFS) et socket UDP (X-Plane).
+    En mode --dry, rien n'est créé et les actions sont seulement affichées."""
+
+    def __init__(self, ui, sock, dry):
+        self.ui, self.sock, self.dry = ui, sock, dry
+
+
+def run(path, out, cfg):
     # LECTURE SEULE + non bloquant : on ne touche jamais au stick en écriture.
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
     print(_("Lecture de {path}").format(path=path), flush=True)
@@ -311,12 +376,15 @@ def run(path, ui, cfg):
     def send(which, layer_used, label):
         key = gate["profile"]
         if key not in cfg.profiles:
-            if ui is None:
+            if out.dry:
                 print(_("[dry] {label} -> ignoré (aucun simulateur lancé)").format(label=label), flush=True)
             return
         prof = cfg.profiles[key]
         table = prof["acts_layer"] if layer_used else prof["acts"]
-        fire(ui, table[state][which], f"{label} [{prof['label']}]")
+        if prof["xplane"]:
+            fire_xplane(out, table[state][which], f"{label} [{prof['label']}]", prof["port"])
+        else:
+            fire(out, table[state][which], f"{label} [{prof['label']}]")
 
     try:
         while True:
@@ -348,7 +416,7 @@ def run(path, ui, cfg):
                     now_layer = layer_is_on(cfg, data)
                     if now_layer != layer_on:
                         layer_on = now_layer
-                        if ui is None:
+                        if out.dry:
                             print(f"[dry] B9 : {_('ENFONCÉ') if layer_on else _('relâché')}", flush=True)
                     v = data[HAT_INDEX]
                     if v == 0:
@@ -447,7 +515,21 @@ def main():
     ap.add_argument("--dry", action="store_true")
     ap.add_argument("--path")
     ap.add_argument("--config", default=CONFIG_PATH)
+    ap.add_argument("--xp-cmd", metavar="COMMANDE")
+    ap.add_argument("--xp-port", type=int, default=None)
     args = ap.parse_args()
+
+    if args.xp_cmd:          # test : une seule commande envoyée à X-Plane, puis on s'arrête
+        try:
+            text, command = parse_command(args.xp_cmd)
+            port = xplane_port(args.xp_port)
+        except ValueError as exc:
+            sys.exit(str(exc))
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            send_xplane(sock, port, command)
+        print(_("Commande envoyée à X-Plane ({host}, port {port}) : {cmd}").format(
+            host=XPLANE_HOST, port=port, cmd=text))
+        return
 
     if args.list:
         for p, vid, pid, name, phys in list_hidraw():
@@ -480,7 +562,9 @@ def main():
         sys.exit(_("Impossible de lire {path} : {exc}").format(path=args.config, exc=exc))
 
     ui = None
+    sock = None
     if not args.dry:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)   # pour X-Plane (UDP local)
         # On déclare TOUTES les touches dès le départ : ainsi un raccourci ajouté
         # plus tard (en plein vol) fonctionne sans recréer le clavier virtuel.
         try:
@@ -501,7 +585,7 @@ def main():
                 continue
             warned = False
             try:
-                run(path, ui, cfg)
+                run(path, Output(ui, sock, args.dry), cfg)
             except PermissionError:
                 sys.exit(_("Accès refusé à {path} : règle udev (uaccess) manquante, rebranchez le "
                            "stick.").format(path=path))
@@ -513,6 +597,8 @@ def main():
     finally:
         if ui:
             ui.close()
+        if sock:
+            sock.close()
 
 
 if __name__ == "__main__":

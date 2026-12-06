@@ -3,8 +3,9 @@
 HAT 2 – utilitaire unique (GTK3, Cinnamon / GNOME).
 
 Trois onglets :
-  - Raccourcis   : un onglet par simulateur (MSFS 2020, MSFS 2024), chacun avec ses touches
-                   (normal et « B9 maintenu ») ; le simulateur lancé est détecté tout seul
+  - Raccourcis   : un onglet par simulateur (MSFS 2020, MSFS 2024, X-Plane 12), chacun avec ses
+                   actions (normal et « B9 maintenu ») ; le simulateur lancé est détecté tout seul.
+                   MSFS : des touches clavier ; X-Plane 12 : des commandes X-Plane (envoyées en UDP)
   - Script       : démarrer / arrêter / redémarrer hat2_pa.py, lancement automatique
   - Installation : (ré)installation sur un Linux neuf, sauvegarde des réglages
 
@@ -20,7 +21,9 @@ import grp
 import json
 import os
 import shutil
+import re
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -39,7 +42,7 @@ GLib.set_prgname(APP_ID)
 GLib.set_application_name("HAT 2 Flightdeck")
 from gi.repository import Gdk  # noqa: E402
 Gdk.set_program_class(APP_ID)
-from gi.repository import Gio, Gtk  # noqa: E402
+from gi.repository import Gio, Gtk, Pango  # noqa: E402
 
 from hat2_i18n import LANG, _   # noqa: E402  (français ou anglais selon la langue du système)
 
@@ -69,10 +72,49 @@ MODULES_LOAD_PATH = "/etc/modules-load.d/uinput.conf"
 
 DIRECTIONS = [(1, _("Haut")), (5, _("Bas")), (7, _("Gauche")), (3, _("Droite"))]
 MAPPINGS = [("mapping", _("Normal")), ("mapping_layer", _("B9 maintenu"))]
-# Simulateurs : (clé dans mapping.json, nom affiché, programme du jeu sous Proton).
+# Simulateurs : (clé dans mapping.json, nom affiché, programme du jeu).
 # Doit rester identique à PROFILES dans hat2_pa.py.
 PROFILES = [("msfs2020", "MSFS 2020", "FlightSimulator.exe"),
-            ("msfs2024", "MSFS 2024", "FlightSimulator2024.exe")]
+            ("msfs2024", "MSFS 2024", "FlightSimulator2024.exe"),
+            ("xplane12", "X-Plane 12", "X-Plane-x86_64")]
+# Profils qui envoient des commandes X-Plane (UDP local) au lieu de touches clavier.
+XPLANE_PROFILES = {"xplane12"}
+XPLANE_HOST = "127.0.0.1"
+XPLANE_PORT = 49000
+XP_CMD_RE = re.compile(r"^[A-Za-z0-9_.\-]+(/[A-Za-z0-9_.\-]+)+$")   # même règle que hat2_pa.py
+# Commandes X-Plane courantes du pilote automatique (avions X-Plane « standard »). Les avions
+# complexes (ex. Zibo 737) ont parfois leurs propres commandes : on peut les taper à la main.
+XP_COMMANDS = [
+    ("sim/autopilot/servos_toggle", _("Pilote automatique (AP) : marche / arrêt")),
+    ("sim/autopilot/fdir_toggle", _("Directeur de vol (FD) : marche / arrêt")),
+    ("sim/autopilot/autothrottle_toggle", _("Auto-manette : marche / arrêt")),
+    ("sim/systems/yaw_damper_toggle", _("Amortisseur de lacet (YD) : marche / arrêt")),
+    ("sim/autopilot/heading", _("Mode cap (HDG)")),
+    ("sim/autopilot/heading_up", _("Cap sélectionné : +")),
+    ("sim/autopilot/heading_down", _("Cap sélectionné : −")),
+    ("sim/autopilot/heading_sync", _("Cap sélectionné = cap actuel")),
+    ("sim/autopilot/NAV", _("Mode navigation (NAV)")),
+    ("sim/autopilot/approach", _("Mode approche (APR)")),
+    ("sim/autopilot/back_course", _("Mode back course (BC)")),
+    ("sim/autopilot/altitude_hold", _("Mode altitude (ALT)")),
+    ("sim/autopilot/altitude_up", _("Altitude sélectionnée : +")),
+    ("sim/autopilot/altitude_down", _("Altitude sélectionnée : −")),
+    ("sim/autopilot/vertical_speed", _("Mode vitesse verticale (VS)")),
+    ("sim/autopilot/nose_up", _("Vitesse verticale : + (monter)")),
+    ("sim/autopilot/nose_down", _("Vitesse verticale : − (descendre)")),
+    ("sim/autopilot/level_change", _("Mode changement de niveau (FLC)")),
+    ("sim/autopilot/airspeed_up", _("Vitesse sélectionnée : +")),
+    ("sim/autopilot/airspeed_down", _("Vitesse sélectionnée : −")),
+    ("sim/autopilot/vnav", _("Mode VNAV")),
+]
+XP_LABELS = dict(XP_COMMANDS)
+# Liste officielle des commandes livrée avec X-Plane (sert seulement à prévenir d'une faute de frappe)
+XP_COMMANDS_FILES = [os.path.expanduser(p) for p in (
+    "~/.steam/steam/steamapps/common/X-Plane 12/Resources/plugins/Commands.txt",
+    "~/.local/share/Steam/steamapps/common/X-Plane 12/Resources/plugins/Commands.txt")]
+# Raccourcis actuellement programmés sur les boutons de l'écran de la manette des gaz (event24,
+# programmation MSFS 2020, modifiable avec l'utilitaire Turtle Beach) : simple avertissement.
+RESERVED_COMBOS = ({"ctrl", "shift", "k"}, {"ctrl", "shift", "l"})
 
 # codes evdev des touches modificatrices (Ctrl, Maj, Alt, Alt Gr, Super : gauche/droite)
 MODIFIER_CODES = {29, 97, 42, 54, 56, 100, 125, 126}
@@ -134,8 +176,9 @@ def default_data():
             "layer": {"enabled": False, "byte": 21, "mask": 1, "pressed_when_set": True},
             "game_filter": {"enabled": True},
             "tray_icon": {"enabled": True},
-            "profiles": {key: {"process": proc, "mapping": empty_mapping(),
-                               "mapping_layer": empty_mapping()}
+            "profiles": {key: dict({"process": proc, "mapping": empty_mapping(),
+                                    "mapping_layer": empty_mapping()},
+                                   **({"udp_port": XPLANE_PORT} if key in XPLANE_PROFILES else {}))
                          for key, _label, proc in PROFILES}}
 
 
@@ -172,6 +215,12 @@ def load():
             sp = saved_profile(saved, pkey)
             target = data["profiles"][pkey]
             target["process"] = str(sp.get("process") or proc)
+            if pkey in XPLANE_PROFILES:
+                try:
+                    port = int(sp.get("udp_port") or XPLANE_PORT)
+                    target["udp_port"] = port if 1 <= port <= 65535 else XPLANE_PORT
+                except (TypeError, ValueError):
+                    pass
             for mkey, _title in MAPPINGS:
                 for d, _n in DIRECTIONS:
                     entry = (sp.get(mkey) or {}).get(str(d), {})
@@ -222,6 +271,39 @@ def pretty(text):
     parts = text.split("+")
     return " + ".join(p.upper() if p in ("ctrl", "shift", "alt", "super") else key_label(p)
                       for p in parts)
+
+
+def pretty_action(pkey, text):
+    """Texte affiché sur un bouton : touches (MSFS) ou nom de la commande (X-Plane)."""
+    if pkey not in XPLANE_PROFILES:
+        return pretty(text)
+    if not text:
+        return _("— rien —")
+    return XP_LABELS.get(text, text)
+
+
+_XP_KNOWN = None
+
+
+def xplane_known_commands():
+    """Commandes listées dans Commands.txt de X-Plane (ensemble vide si fichier introuvable)."""
+    global _XP_KNOWN
+    if _XP_KNOWN is None:
+        _XP_KNOWN = set()
+        for path in XP_COMMANDS_FILES:
+            try:
+                with open(path, encoding="utf-8", errors="ignore") as f:
+                    _XP_KNOWN = {line.split()[0] for line in f if line.strip()}
+                break
+            except OSError:
+                continue
+    return _XP_KNOWN
+
+
+def send_xplane(port, command):
+    """Envoie UNE commande à X-Plane (UDP local, message « CMND »), comme hat2_pa.py."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.sendto(b"CMND\0" + command.encode("ascii") + b"\0", (XPLANE_HOST, port))
 
 
 def detect_game(profiles):
@@ -420,14 +502,14 @@ def menu_entry_content():
             "Name=HAT 2 Flightdeck\n"
             "GenericName=HAT 2 shortcuts\n"
             "GenericName[fr]=Raccourcis du HAT 2\n"
-            "Comment=HAT 2 shortcuts (MSFS 2020 / 2024), script control and installation\n"
-            "Comment[fr]=Raccourcis du HAT 2 (MSFS 2020 / 2024), contrôle du script et installation\n"
+            "Comment=HAT 2 shortcuts (MSFS 2020 / 2024, X-Plane 12), script control and installation\n"
+            "Comment[fr]=Raccourcis du HAT 2 (MSFS 2020 / 2024, X-Plane 12), contrôle du script et installation\n"
             f"Exec=python3 \"{CONFIG_GUI}\"\n"
             f"Icon={TRAY_ICON_NAME}\n"
             f"StartupWMClass={APP_ID}\n"
             "Terminal=false\n"
             "Categories=Game;Simulation;\n"
-            "Keywords=HAT;joystick;Flightdeck;MSFS;Turtle Beach;\n")
+            "Keywords=HAT;joystick;Flightdeck;MSFS;X-Plane;Turtle Beach;\n")
 
 
 def menu_entry_up_to_date():
@@ -512,6 +594,7 @@ class App(Gtk.Window):
         self.set_resizable(False)
         self.data = load()
         self.buttons = {}
+        self.port_spins = {}
         self.children = []            # processus lancés par cette fenêtre (pour éviter les zombies)
         self.install_proc = None
         self.detected = "?"           # simulateur détecté au dernier rafraîchissement
@@ -539,12 +622,15 @@ class App(Gtk.Window):
         for pkey, plabel, _proc in PROFILES:
             page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
             page.set_border_width(6)
+            if pkey in XPLANE_PROFILES:
+                page.pack_start(self.build_xplane_header(pkey), False, False, 0)
             inner = Gtk.Notebook()
             for mkey, title in MAPPINGS:
                 inner.append_page(self.build_table(pkey, mkey), Gtk.Label(label=title))
             page.pack_start(inner, True, True, 0)
             for okey, olabel, _p in PROFILES:
-                if okey != pkey:
+                # copie seulement entre simulateurs du même genre (touches MSFS <-> touches MSFS)
+                if okey != pkey and (okey in XPLANE_PROFILES) == (pkey in XPLANE_PROFILES):
                     copy = Gtk.Button(label=_("Copier ici les raccourcis de {name}").format(
                         name=olabel))
                     copy.set_tooltip_text(_("Remplace les raccourcis de {dst} par ceux de {src} "
@@ -567,7 +653,7 @@ class App(Gtk.Window):
         vbox.pack_start(self.invert_check, False, False, 0)
 
         self.game_check = Gtk.CheckButton(
-            label=_("Envoyer les touches seulement quand un simulateur (MSFS 2020 ou 2024) est lancé"))
+            label=_("N'envoyer les raccourcis que quand un simulateur (MSFS 2020, MSFS 2024 ou X-Plane 12) est lancé"))
         self.game_check.set_active(bool(self.data["game_filter"]["enabled"]))
         self.game_check.connect("toggled", self.on_game_toggled)
         vbox.pack_start(self.game_check, False, False, 0)
@@ -585,6 +671,33 @@ class App(Gtk.Window):
         vbox.pack_start(self.status, False, False, 0)
         return vbox
 
+    def build_xplane_header(self, pkey):
+        """Explications et port UDP en haut de l'onglet X-Plane."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        info = Gtk.Label(xalign=0)
+        info.set_line_wrap(True)
+        info.set_max_width_chars(70)
+        info.set_text(_("Pour X-Plane 12, le HAT 2 n'envoie pas de touches : il envoie directement des "
+                        "commandes X-Plane (en réseau local, sur cet ordinateur). Aucun conflit avec les "
+                        "raccourcis de X-Plane, et ça marche même si sa fenêtre n'est pas au premier plan. "
+                        "Dans X-Plane : Settings > Network, « Accept incoming connections » doit être activé."))
+        box.pack_start(info, False, False, 0)
+        row = Gtk.Box(spacing=10)
+        row.pack_start(Gtk.Label(label=_("Port UDP de X-Plane (« Port we receive on », 49000 par défaut)"),
+                                 xalign=0), False, False, 0)
+        adj = Gtk.Adjustment(value=self.data["profiles"][pkey].get("udp_port", XPLANE_PORT),
+                             lower=1024, upper=65535, step_increment=1, page_increment=10)
+        spin = Gtk.SpinButton(adjustment=adj, digits=0)
+        spin.connect("value-changed", self.on_port_changed, pkey)
+        row.pack_start(spin, False, False, 0)
+        box.pack_start(row, False, False, 0)
+        self.port_spins[pkey] = spin
+        return box
+
+    def on_port_changed(self, spin, pkey):
+        self.data["profiles"][pkey]["udp_port"] = int(spin.get_value())
+        self.save()
+
     def build_table(self, pkey, mkey):
         grid = Gtk.Grid(column_spacing=12, row_spacing=10)
         grid.set_border_width(10)
@@ -596,8 +709,10 @@ class App(Gtk.Window):
             grid.attach(Gtk.Label(label=name, xalign=0), 0, row, 1, 1)
             for col, kind in ((1, "short"), (2, "long")):
                 box = Gtk.Box(spacing=4)
-                btn = Gtk.Button()
+                btn = Gtk.Button(label=" ")
                 btn.set_size_request(190, -1)
+                btn.get_child().set_ellipsize(Pango.EllipsizeMode.END)   # noms de commandes longs
+                btn.get_child().set_max_width_chars(30)
                 btn.connect("clicked", self.on_capture, pkey, mkey, d, kind)
                 clear = Gtk.Button.new_from_icon_name("edit-clear-symbolic", Gtk.IconSize.BUTTON)
                 clear.set_tooltip_text(_("Effacer ce raccourci"))
@@ -611,7 +726,9 @@ class App(Gtk.Window):
     def refresh(self):
         """Réaffiche les raccourcis."""
         for (pkey, mkey, d, kind), btn in self.buttons.items():
-            btn.set_label(pretty(self.data["profiles"][pkey][mkey][str(d)][kind]))
+            text = self.data["profiles"][pkey][mkey][str(d)][kind]
+            btn.set_label(pretty_action(pkey, text))
+            btn.set_tooltip_text(text if pkey in XPLANE_PROFILES and text else None)
 
     def set_status(self, text):
         self.status.set_text(text)
@@ -701,7 +818,95 @@ class App(Gtk.Window):
         dlg.destroy()
         return result
 
+    def pick_xplane_command(self, pkey, current):
+        """Choix d'une commande X-Plane : liste des commandes courantes, ou saisie libre.
+        Retourne la commande, "" pour rien, ou None si annulé."""
+        dlg = Gtk.Dialog(title=_("Choisir une commande X-Plane"), transient_for=self, modal=True)
+        dlg.add_button(_("Annuler"), Gtk.ResponseType.CANCEL)
+        dlg.add_button(_("Valider"), Gtk.ResponseType.OK)
+        area = dlg.get_content_area()
+        area.set_spacing(8)
+        area.set_border_width(12)
+
+        area.pack_start(Gtk.Label(label=_("Commandes courantes du pilote automatique :"), xalign=0),
+                        False, False, 0)
+        combo = Gtk.ComboBoxText()
+        for cmd, label in XP_COMMANDS:
+            combo.append(cmd, label)
+        area.pack_start(combo, False, False, 0)
+
+        area.pack_start(Gtk.Label(label=_("Commande X-Plane (modifiable) :"), xalign=0), False, False, 0)
+        entry = Gtk.Entry()
+        entry.set_width_chars(46)
+        entry.set_placeholder_text("sim/autopilot/heading_up")
+        entry.set_text(current or "")
+        area.pack_start(entry, False, False, 0)
+        if current in XP_LABELS:
+            combo.set_active_id(current)
+        combo.connect("changed", lambda c: entry.set_text(c.get_active_id() or entry.get_text()))
+
+        hint = Gtk.Label(xalign=0)
+        hint.set_line_wrap(True)
+        hint.set_max_width_chars(60)
+        hint.set_text(_("Avion complexe (ex. Zibo 737) : il peut avoir ses propres commandes ; tapez "
+                        "alors leur nom. Dans X-Plane, Settings > Keyboard montre le nom des commandes."))
+        area.pack_start(hint, False, False, 0)
+
+        test = Gtk.Button(label=_("Essayer maintenant dans X-Plane"))
+        area.pack_start(test, False, False, 0)
+        feedback = Gtk.Label(xalign=0)
+        feedback.set_line_wrap(True)
+        feedback.set_max_width_chars(60)
+        area.pack_start(feedback, False, False, 0)
+
+        def check(text):
+            """Message d'erreur, d'avertissement, ou "" si tout va bien."""
+            if text and not XP_CMD_RE.match(text):
+                return _("Nom invalide : une commande ressemble à sim/autopilot/heading_up "
+                         "(sans espace).")
+            known = xplane_known_commands()
+            if text and known and text not in known:
+                return _("Attention : cette commande n'est pas dans la liste officielle de X-Plane "
+                         "(faute de frappe ? ou commande propre à un avion).")
+            return ""
+
+        def on_test(_b):
+            text = entry.get_text().strip()
+            problem = check(text)
+            if not text or (problem and not XP_CMD_RE.match(text)):
+                feedback.set_text(problem or _("Choisissez ou tapez d'abord une commande."))
+                return
+            try:
+                send_xplane(self.data["profiles"][pkey].get("udp_port", XPLANE_PORT), text)
+                feedback.set_text(_("Envoyée. Si rien ne bouge dans X-Plane : vérifiez qu'un vol est "
+                                    "en cours et « Accept incoming connections » (Settings > Network).")
+                                  + ("\n" + problem if problem else ""))
+            except OSError as exc:
+                feedback.set_text(_("Envoi impossible : {exc}").format(exc=exc))
+        test.connect("clicked", on_test)
+
+        dlg.show_all()
+        result = None
+        while True:
+            if dlg.run() != Gtk.ResponseType.OK:
+                break
+            text = entry.get_text().strip()
+            if text and not XP_CMD_RE.match(text):
+                feedback.set_text(check(text))
+                continue                                 # on laisse corriger
+            result = text
+            break
+        dlg.destroy()
+        return result
+
     def on_capture(self, _btn, pkey, mkey, d, kind):
+        if pkey in XPLANE_PROFILES:
+            picked = self.pick_xplane_command(pkey, self.data["profiles"][pkey][mkey][str(d)][kind])
+            if picked is not None:
+                self.data["profiles"][pkey][mkey][str(d)][kind] = picked
+                self.refresh()
+                self.save()
+            return
         result = []
         if ecodes is None:                       # python3-evdev absent : seule la liste est possible
             picked = self.pick_from_list()
@@ -745,6 +950,10 @@ class App(Gtk.Window):
             self.data["profiles"][pkey][mkey][str(d)][kind] = result[0]
             self.refresh()
             self.save()
+            if set(result[0].split("+")) in RESERVED_COMBOS:
+                self.set_status(_("Enregistré, mais attention : {combo} est aussi envoyé par un bouton "
+                                  "de l'écran de la manette des gaz (selon sa programmation).")
+                                .format(combo=pretty(result[0])))
 
     # ======================= onglet Script ===============================
     def build_script_page(self):
@@ -969,6 +1178,8 @@ class App(Gtk.Window):
         self.game_check.set_active(bool(self.data["game_filter"]["enabled"]))
         self.tray_check.set_active(bool(self.data["tray_icon"]["enabled"]))
         self.spin.set_value(self.data["long_press_s"])
+        for pkey, spin in self.port_spins.items():
+            spin.set_value(self.data["profiles"][pkey].get("udp_port", XPLANE_PORT))
         self.refresh()
 
     # ======================= rafraîchissement ============================

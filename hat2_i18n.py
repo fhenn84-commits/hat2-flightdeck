@@ -78,6 +78,13 @@ EN = {
     "Accès refusé à {path} : règle udev (uaccess) manquante, rebranchez le stick.":
         "Access denied to {path}: missing udev rule (uaccess), replug the stick.",
     "Périphérique perdu ({exc}), nouvelle tentative...": "Device lost ({exc}), retrying...",
+    # X-Plane 12 (commandes envoyées en UDP)
+    "udp_port doit être entre 1 et 65535": "udp_port must be between 1 and 65535",
+    "Commande X-Plane invalide : '{text}' (exemple : sim/autopilot/heading_up)":
+        "Invalid X-Plane command: '{text}' (example: sim/autopilot/heading_up)",
+    "Commande envoyée à X-Plane ({host}, port {port}) : {cmd}":
+        "Command sent to X-Plane ({host}, port {port}): {cmd}",
+    "Envoi à X-Plane impossible ({exc}).": "Cannot send to X-Plane ({exc}).",
 
     # ---------------- hat2_pa_config.py (fenêtre) ----------------
     "Haut": "Up", "Bas": "Down", "Gauche": "Left", "Droite": "Right",
@@ -121,8 +128,8 @@ EN = {
         "Enable the layer: while B9 is held, HAT 2 uses the “B9 held” tab",
     "Inverser B9 (à cocher seulement si la couche s'active quand B9 est relâché)":
         "Invert B9 (tick only if the layer turns on when B9 is released)",
-    "Envoyer les touches seulement quand un simulateur (MSFS 2020 ou 2024) est lancé":
-        "Send keys only when a simulator (MSFS 2020 or 2024) is running",
+    "N'envoyer les raccourcis que quand un simulateur (MSFS 2020, MSFS 2024 ou X-Plane 12) est lancé":
+        "Send shortcuts only when a simulator (MSFS 2020, MSFS 2024 or X-Plane 12) is running",
     "Seuil clic long (secondes)": "Long press threshold (seconds)",
     "Direction": "Direction",
     "Clic court": "Short press",
@@ -203,6 +210,63 @@ EN = {
     "Aucun simulateur lancé (choisissez l'onglet du simulateur à régler)":
         "No simulator running (pick the tab of the simulator to set up)",
     "HAT 2 – script actif (cliquer pour ouvrir)": "HAT 2 – script active (click to open)",
+
+    # ---------------- X-Plane 12 (fenêtre) ----------------
+    "Pilote automatique (AP) : marche / arrêt": "Autopilot (AP): on / off",
+    "Directeur de vol (FD) : marche / arrêt": "Flight director (FD): on / off",
+    "Auto-manette : marche / arrêt": "Autothrottle: on / off",
+    "Amortisseur de lacet (YD) : marche / arrêt": "Yaw damper (YD): on / off",
+    "Mode cap (HDG)": "Heading mode (HDG)",
+    "Cap sélectionné : +": "Selected heading: +",
+    "Cap sélectionné : −": "Selected heading: −",
+    "Cap sélectionné = cap actuel": "Selected heading = current heading",
+    "Mode navigation (NAV)": "Navigation mode (NAV)",
+    "Mode approche (APR)": "Approach mode (APR)",
+    "Mode back course (BC)": "Back course mode (BC)",
+    "Mode altitude (ALT)": "Altitude mode (ALT)",
+    "Altitude sélectionnée : +": "Selected altitude: +",
+    "Altitude sélectionnée : −": "Selected altitude: −",
+    "Mode vitesse verticale (VS)": "Vertical speed mode (VS)",
+    "Vitesse verticale : + (monter)": "Vertical speed: + (climb)",
+    "Vitesse verticale : − (descendre)": "Vertical speed: − (descend)",
+    "Mode changement de niveau (FLC)": "Flight level change mode (FLC)",
+    "Vitesse sélectionnée : +": "Selected airspeed: +",
+    "Vitesse sélectionnée : −": "Selected airspeed: −",
+    "Mode VNAV": "VNAV mode",
+    "Pour X-Plane 12, le HAT 2 n'envoie pas de touches : il envoie directement des "
+    "commandes X-Plane (en réseau local, sur cet ordinateur). Aucun conflit avec les "
+    "raccourcis de X-Plane, et ça marche même si sa fenêtre n'est pas au premier plan. "
+    "Dans X-Plane : Settings > Network, « Accept incoming connections » doit être activé.":
+        "For X-Plane 12, HAT 2 does not send keys: it sends X-Plane commands directly "
+        "(over the local network, on this computer). No conflict with X-Plane shortcuts, and "
+        "it works even when the X-Plane window is not in front. "
+        "In X-Plane: Settings > Network, “Accept incoming connections” must be enabled.",
+    "Port UDP de X-Plane (« Port we receive on », 49000 par défaut)":
+        "X-Plane UDP port (“Port we receive on”, 49000 by default)",
+    "Choisir une commande X-Plane": "Choose an X-Plane command",
+    "Commandes courantes du pilote automatique :": "Common autopilot commands:",
+    "Commande X-Plane (modifiable) :": "X-Plane command (editable):",
+    "Avion complexe (ex. Zibo 737) : il peut avoir ses propres commandes ; tapez "
+    "alors leur nom. Dans X-Plane, Settings > Keyboard montre le nom des commandes.":
+        "Complex aircraft (e.g. Zibo 737): it may have its own commands; type their "
+        "name then. In X-Plane, Settings > Keyboard shows the command names.",
+    "Essayer maintenant dans X-Plane": "Try it now in X-Plane",
+    "Nom invalide : une commande ressemble à sim/autopilot/heading_up (sans espace).":
+        "Invalid name: a command looks like sim/autopilot/heading_up (no spaces).",
+    "Attention : cette commande n'est pas dans la liste officielle de X-Plane "
+    "(faute de frappe ? ou commande propre à un avion).":
+        "Warning: this command is not in X-Plane's official list "
+        "(typo? or a command specific to one aircraft).",
+    "Choisissez ou tapez d'abord une commande.": "Choose or type a command first.",
+    "Envoyée. Si rien ne bouge dans X-Plane : vérifiez qu'un vol est en cours et "
+    "« Accept incoming connections » (Settings > Network).":
+        "Sent. If nothing happens in X-Plane: check that a flight is in progress and "
+        "“Accept incoming connections” (Settings > Network).",
+    "Envoi impossible : {exc}": "Cannot send: {exc}",
+    "Enregistré, mais attention : {combo} est aussi envoyé par un bouton de l'écran de la "
+    "manette des gaz (selon sa programmation).":
+        "Saved, but beware: {combo} is also sent by a throttle screen button "
+        "(depending on its programming).",
     "Ouvrir HAT 2…": "Open HAT 2…",
     "Arrêter le script": "Stop the script",
     "Quitter (icône et fenêtre)": "Quit (icon and window)",
