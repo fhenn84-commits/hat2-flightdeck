@@ -44,7 +44,7 @@ from gi.repository import Gdk  # noqa: E402
 Gdk.set_program_class(APP_ID)
 from gi.repository import Gio, Gtk, Pango  # noqa: E402
 
-from hat2_i18n import LANG, _   # noqa: E402  (français ou anglais selon la langue du système)
+from hat2_i18n import APP_AUTHOR, APP_VERSION, LANG, _   # noqa: E402  (français ou anglais selon la langue du système)
 
 try:                                        # sans python3-evdev, la fenêtre s'ouvre quand même
     from evdev import ecodes                # (pour pouvoir l'installer depuis l'onglet Installation)
@@ -160,6 +160,23 @@ SUBSYSTEM=="hidraw", ATTRS{{idVendor}}=="{USB_VENDOR}", ATTRS{{idProduct}}=="{US
 EOF
 udevadm control --reload
 udevadm trigger --subsystem-match=misc --action=change
+echo "{_("== Terminé ==")}"
+"""
+
+# Désinstallation, partie « système » (mot de passe demandé une fois). On retire seulement ce que
+# l'installation de HAT 2 a créé. On GARDE : le module uinput (/etc/modules-load.d/uinput.conf,
+# d'autres programmes comme Steam peuvent s'en servir), les paquets python3-evdev / GTK, et les
+# règles udev qui ne sont pas à HAT 2 (ex. 71-flightdeck-stick-souris.rules).
+ROOT_UNINSTALL_SCRIPT = f"""set -e
+USER_NAME="$1"
+echo "{_("== Désinstallation des composants système ==")}"
+rm -f {UDEV_RULE_PATH}
+if getent group {GROUP} >/dev/null; then
+  gpasswd -d "$USER_NAME" {GROUP} 2>/dev/null || true
+  groupdel {GROUP} || true
+fi
+udevadm control --reload
+udevadm trigger --subsystem-match=hidraw --action=change
 echo "{_("== Terminé ==")}"
 """
 
@@ -561,6 +578,29 @@ def create_desktop_launcher():
     return path
 
 
+def remove_user_files(remove_settings):
+    """Partie « utilisateur » de la désinstallation : démarrage automatique, icône du bureau,
+    entrée du menu (et, si demandé, les réglages et le journal). Retourne les fichiers retirés."""
+    paths = [AUTOSTART, TRAY_AUTOSTART, MENU_FILE,
+             os.path.join(desktop_dir(), DESKTOP_FILE_NAME),
+             os.path.join(desktop_dir(), OLD_DESKTOP_FILE_NAME)]
+    if remove_settings:
+        paths += [CONFIG_PATH, LOG, LOG + ".1"]
+    removed = []
+    for path in paths:
+        try:
+            os.remove(path)
+            removed.append(path)
+        except FileNotFoundError:
+            pass
+    if remove_settings:
+        try:
+            os.rmdir(os.path.dirname(CONFIG_PATH))       # seulement s'il est vide
+        except OSError:
+            pass
+    return removed
+
+
 def install_checks():
     """Liste de (libellé, ok) décrivant l'état de l'installation."""
     user = getpass.getuser()
@@ -587,7 +627,8 @@ def install_checks():
 # --------------------------------------------------------------------------
 class App(Gtk.Window):
     def __init__(self, on_tray_changed=None):
-        super().__init__(title=_("HAT 2 – Raccourcis, script et installation"))
+        super().__init__(title=_("HAT 2 – Raccourcis, script et installation")
+                         + f"  (v{APP_VERSION})")
         self.set_icon_name(TRAY_ICON_NAME)
         self.on_tray_changed = on_tray_changed or (lambda enabled: None)
         self.set_border_width(12)
@@ -597,6 +638,8 @@ class App(Gtk.Window):
         self.port_spins = {}
         self.children = []            # processus lancés par cette fenêtre (pour éviter les zombies)
         self.install_proc = None
+        self.uninstalling = False     # True pendant la désinstallation (même sortie que l'installation)
+        self.remove_settings = False
         self.detected = "?"           # simulateur détecté au dernier rafraîchissement
 
         top = Gtk.Notebook()
@@ -1062,6 +1105,17 @@ class App(Gtk.Window):
         scroll.add(self.log_view)
         box.pack_start(scroll, True, True, 0)
 
+        self.btn_uninstall = Gtk.Button(label=_("Tout désinstaller… (mot de passe demandé)"))
+        self.btn_uninstall.connect("clicked", self.on_uninstall)
+        box.pack_start(self.btn_uninstall, False, False, 0)
+
+        version = Gtk.Label(xalign=0)
+        version.set_markup("<small>" + GLib.markup_escape_text(
+            _("HAT 2 Flightdeck, version {version} – par {author} – licence MIT").format(
+                version=APP_VERSION, author=APP_AUTHOR))
+            + "</small>")
+        box.pack_end(version, False, False, 0)
+
         row = Gtk.Box(spacing=8, homogeneous=True)
         btn_export = Gtk.Button(label=_("Exporter mes réglages…"))
         btn_import = Gtk.Button(label=_("Importer des réglages…"))
@@ -1079,13 +1133,42 @@ class App(Gtk.Window):
         self.log_view.scroll_mark_onscreen(buf.get_insert())
 
     def on_install(self, _b):
+        self.run_root(ROOT_SCRIPT, uninstall=False)
+
+    def on_uninstall(self, _b):
+        """Demande confirmation, arrête le script, puis retire tout ce que HAT 2 a installé."""
+        dlg = Gtk.MessageDialog(transient_for=self, modal=True,
+                                message_type=Gtk.MessageType.WARNING,
+                                buttons=Gtk.ButtonsType.OK_CANCEL,
+                                text=_("Désinstaller HAT 2 de cet ordinateur ?"))
+        dlg.format_secondary_text(_(
+            "Seront retirés : le lancement automatique, l'icône du bureau, l'entrée du menu, "
+            "la règle udev du stick et le groupe « {group} ». Le script sera arrêté.\n\n"
+            "Seront gardés : le dossier de HAT 2 (à effacer vous-même ensuite si vous voulez), "
+            "le module uinput et les paquets Python (d'autres programmes peuvent s'en servir), "
+            "et les autres règles udev.").format(group=GROUP))
+        check = Gtk.CheckButton(label=_("Effacer aussi mes réglages (raccourcis) et le journal"))
+        dlg.get_message_area().pack_start(check, False, False, 0)
+        dlg.show_all()
+        ok = dlg.run() == Gtk.ResponseType.OK
+        self.remove_settings = check.get_active()
+        dlg.destroy()
+        if ok:
+            self.run_root(ROOT_UNINSTALL_SCRIPT, uninstall=True)
+
+    def run_root(self, script, uninstall):
+        """Exécute l'étape « système » (installation ou désinstallation) avec pkexec."""
         if self.install_proc is not None:
             return
+        self.uninstalling = uninstall
         self.log_view.get_buffer().set_text("")
+        if uninstall:
+            stop()
+            self.log(_("Script arrêté.\n"))
         self.log(_("Demande du mot de passe administrateur…\n"))
         try:
             self.install_proc = subprocess.Popen(
-                ["pkexec", "/bin/sh", "-c", ROOT_SCRIPT, "sh", getpass.getuser()],
+                ["pkexec", "/bin/sh", "-c", script, "sh", getpass.getuser()],
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         except OSError as exc:
             self.log(_("Impossible de lancer pkexec ({exc}).\n"
@@ -1093,6 +1176,7 @@ class App(Gtk.Window):
                        "ou suivez les commandes du fichier REINSTALLATION_HAT2.txt.\n").format(exc=exc))
             return
         self.btn_install.set_sensitive(False)
+        self.btn_uninstall.set_sensitive(False)
         GLib.io_add_watch(self.install_proc.stdout.fileno(), GLib.IO_IN | GLib.IO_HUP,
                           self.on_install_output)
 
@@ -1104,10 +1188,16 @@ class App(Gtk.Window):
         code = self.install_proc.wait()
         self.install_proc = None
         self.btn_install.set_sensitive(True)
-        if code == 0:
+        self.btn_uninstall.set_sensitive(True)
+        if code == 0 and self.uninstalling:
+            self.finish_user_uninstall()
+        elif code == 0:
             self.finish_user_install()
         elif code in (126, 127):
             self.log(_("\nAuthentification annulée ou refusée : rien n'a été modifié.\n"))
+        elif self.uninstalling:
+            self.log(_("\nLa désinstallation a échoué (code {code}). Lisez les messages "
+                       "ci-dessus.\n").format(code=code))
         else:
             self.log(_("\nL'installation a échoué (code {code}). Lisez les messages ci-dessus "
                        "(connexion Internet nécessaire pour télécharger python3-evdev).\n").format(code=code))
@@ -1128,6 +1218,19 @@ class App(Gtk.Window):
             self.log(_("\nÉtape finale incomplète : {exc}\n").format(exc=exc))
         self.log(_("\nTerminé. IMPORTANT : fermez votre session puis rouvrez-la, et "
                    "débranchez/rebranchez le stick, pour que les droits d'accès prennent effet.\n"))
+
+    def finish_user_uninstall(self):
+        """Partie « utilisateur » de la désinstallation (aucune permission spéciale requise)."""
+        try:
+            for path in remove_user_files(self.remove_settings):
+                self.log(_("Retiré : {path}\n").format(path=path))
+        except OSError as exc:
+            self.log(_("\nÉtape finale incomplète : {exc}\n").format(exc=exc))
+        self.switch.set_active(False)
+        self.log(_("\nDésinstallation terminée. Fermez votre session puis rouvrez-la pour qu'elle "
+                   "soit complète. Vous pouvez ensuite effacer le dossier {folder}.\n"
+                   "Pour réinstaller : relancez hat2_pa_config.py, onglet Installation.\n")
+                 .format(folder=HERE))
 
     def on_icon(self, _b):
         try:

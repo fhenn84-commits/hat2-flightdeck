@@ -45,7 +45,7 @@ import time
 
 from evdev import UInput, ecodes
 
-from hat2_i18n import _   # textes en français ou en anglais selon la langue du système
+from hat2_i18n import APP_VERSION, _   # textes en français ou en anglais selon la langue du système
 
 # --------------------------------------------------------------------------
 # CONFIGURATION DU MATÉRIEL (déjà réglée d'après --list et --probe)
@@ -72,6 +72,10 @@ CONFIG_PATH = os.path.expanduser("~/.config/hat2-pa/mapping.json")
 # Fichier verrou « une seule copie du script » : rangé dans le dossier temporaire de la
 # session (/run/user/<uid>), sinon dans ~/.cache. Le verrou disparaît tout seul quand le
 # script s'arrête, même s'il plante : jamais de verrou « oublié » à effacer à la main.
+# Journal (écrit par le démarrage automatique et par l'utilitaire). Au-delà de LOG_MAX_BYTES,
+# il est déplacé dans hat2-pa.log.1 (l'ancien .1 est effacé) : jamais plus de 2 Mo en tout.
+LOG_PATH = os.path.expanduser("~/.cache/hat2-pa.log")
+LOG_MAX_BYTES = 1_000_000
 LOCK_PATH = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or os.path.expanduser("~/.cache"),
                          "hat2-pa.lock")
 
@@ -245,6 +249,19 @@ def single_instance_lock():
     os.ftruncate(fd, 0)
     os.write(fd, f"{os.getpid()}\n".encode())          # PID noté pour information
     return fd
+
+
+def rotate_log(path=LOG_PATH, max_bytes=LOG_MAX_BYTES):
+    """Garde le journal petit. Le fichier reste le même (il est déjà ouvert « en ajout » par le
+    démarrage automatique) : on copie son contenu dans .log.1 puis on le vide."""
+    try:
+        if os.path.getsize(path) <= max_bytes:
+            return
+        with open(path, "rb") as src, open(path + ".1", "wb") as dst:
+            dst.write(src.read())
+        os.truncate(path, 0)
+    except OSError:
+        pass                   # pas de journal, ou pas le droit : sans importance
 
 
 def list_hidraw():
@@ -517,6 +534,7 @@ def main():
     ap.add_argument("--config", default=CONFIG_PATH)
     ap.add_argument("--xp-cmd", metavar="COMMANDE")
     ap.add_argument("--xp-port", type=int, default=None)
+    ap.add_argument("--version", action="version", version=f"HAT 2 Flightdeck {APP_VERSION}")
     args = ap.parse_args()
 
     if args.xp_cmd:          # test : une seule commande envoyée à X-Plane, puis on s'arrête
@@ -551,6 +569,11 @@ def main():
         lock = single_instance_lock()
         if lock is None:
             sys.exit(_("hat2_pa.py tourne déjà : cette nouvelle copie s'arrête."))
+
+    if not args.dry:
+        rotate_log()
+        print(time.strftime("%Y-%m-%d %H:%M:%S ")
+              + _("HAT 2 Flightdeck {version} démarré.").format(version=APP_VERSION), flush=True)
 
     # Arrêt demandé par l'utilitaire (SIGTERM) : on sort proprement, comme avec Ctrl+C,
     # pour que le clavier virtuel soit bien fermé.

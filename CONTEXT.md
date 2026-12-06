@@ -45,7 +45,9 @@ simulateur et détection automatique du simulateur lancé.
 - Dossier d'installation local : `~/HAT2` (les **trois** fichiers Python ensemble).
 - Diffusion prévue sur **flightsim.to** → l'outil est bilingue (voir §6, `hat2_i18n.py`).
 - Réglages : `~/.config/hat2-pa/mapping.json` ; journal : `~/.cache/hat2-pa.log`.
-- Compte GitHub : `fhenn84-commits` (dépôt prévu : `hat2-flightdeck`).
+- Compte GitHub : `fhenn84-commits` (dépôt `hat2-flightdeck`). **Nom d'auteur public : `iky_tg`**
+  (son nom sur flightsim.to) : c'est lui qui figure dans la licence, les README et la fenêtre.
+  Les adresses GitHub restent `fhenn84-commits` tant que le dépôt n'a pas été renommé/déplacé.
 - Environnement de Claude (sandbox) : **ni GTK ni python3-evdev** → la fenêtre graphique
   ne peut pas y être lancée. On teste la logique avec des bouchons (faux `gi`, faux `evdev`,
   faux stick via un FIFO `mkfifo`) ; **la fenêtre doit être validée par l'utilisateur**.
@@ -134,7 +136,10 @@ simulateur et détection automatique du simulateur lancé.
   `fire_xplane()` les envoie par `send_xplane()` (socket UDP créé une fois dans `main`) ;
   une erreur d'envoi est seulement affichée (jamais confondue avec un stick perdu).
   `Output` regroupe clavier virtuel, socket et mode `--dry`.
-- Modes : `--list`, `--probe`, `--buttons`, `--dry`, `--path`, `--config`,
+- Journal : `rotate_log()` au démarrage (hors `--dry`) : au-delà de 1 Mo, contenu copié dans
+  `hat2-pa.log.1` puis fichier vidé sur place (il reste ouvert « en ajout » par le démarrage
+  automatique). Première ligne : « HAT 2 Flightdeck <version> démarré. ».
+- Modes : `--list`, `--probe`, `--buttons`, `--dry`, `--path`, `--config`, `--version`,
   `--xp-cmd COMMANDE [--xp-port N]` (envoie une seule commande à X-Plane, pour tester).
 - **Une seule copie** (déc. 2026) : `single_instance_lock()` pose un `flock` sur
   `$XDG_RUNTIME_DIR/hat2-pa.lock` (sinon `~/.cache`) ; une 2e copie s'arrête aussitôt avec un
@@ -149,6 +154,9 @@ simulateur et détection automatique du simulateur lancé.
 - **Ne jamais utiliser `_` comme variable** (`r, _, _ = …`, `for x, _ in …`) : cela masque la
   fonction de traduction (bug rencontré). Les fichiers .desktop sont bilingues (`Name` + `Name[fr]`).
 - Ajouter un texte : l'entourer de `_()` et ajouter sa ligne dans `EN`.
+- **`APP_VERSION`** (numéro de version, actuellement `0.9.0`) est aussi dans ce fichier, car les
+  deux programmes l'importent. À chaque version publiée : changer `APP_VERSION`, ajouter une
+  entrée bilingue dans `CHANGELOG.md`, puis tag Git `vX.Y.Z` et « release » sur GitHub.
 
 ### `hat2_pa_config.py` (fenêtre unique, GTK 3)
 - Réglages : `default_data` / `load` / `save` (écriture atomique) / `check_settings_file`.
@@ -166,7 +174,13 @@ simulateur et détection automatique du simulateur lancé.
 - Onglet **Installation** : `ROOT_SCRIPT` exécuté **une seule fois** via `pkexec` (installe
   python3-evdev, python3-gi, gir1.2-gtk-3.0 ; module uinput ; groupe `flightstick` ; règle udev) ;
   puis étape « utilisateur » (démarrage automatique + icône du bureau) ; liste de vérifications
-  (`install_checks`) ; export / import des réglages.
+  (`install_checks`) ; export / import des réglages ; **désinstallation** (`on_uninstall` →
+  `ROOT_UNINSTALL_SCRIPT` via pkexec : retire la règle 70 et le groupe `flightstick` ; garde
+  `uinput.conf`, les paquets et la règle 71 ; puis `remove_user_files` : démarrage automatique,
+  icône, entrée du menu, et réglages + journal si la case est cochée) ; version et licence
+  affichées en bas de l'onglet et dans le titre de la fenêtre.
+  Note : relancer l'utilitaire après une désinstallation recrée l'entrée du menu (réparation
+  automatique des chemins) — normal si on veut réinstaller.
 - `Tray` (icône) et `HatApp` (`Gtk.Application`, **instance unique** : relancer = ré-afficher la
   fenêtre ; fermer la fenêtre = la cacher ; le programme se ferme seul 20 s après si aucun
   script actif et pas de fenêtre).
@@ -243,15 +257,25 @@ Paramètres > Réseau) ; port 49000 = « Port de réception (hérité) » (le «
 recevons » est 49010) : garder 49000. Ajouté aussi : avertissement (sans blocage) pour
 Ctrl+Maj+K / L, README anglais (`README.en.md`).
 
+**Ajouté le 06/12/2026 (testé ici avec bouchons, à valider en vrai) :** licence MIT (`LICENSE`),
+version 0.9.0 (`APP_VERSION`, `--version`, titre de la fenêtre, `CHANGELOG.md`), journal limité,
+bouton « Tout désinstaller… ».
+
 ## 10. Reste à faire / idées
 
 - Confirmer les points ci-dessus.
+- Prévu plus tard (décidé le 06/12) : bouton « Copier un rapport pour le support » ; test du
+  HAT 2 en direct dans la fenêtre. Écarté : exemples de réglages tout prêts (chacun a ses
+  envies) ; réglage du temps d'appui pour PC lents (inutile).
+- À étudier : profils par avion dans X-Plane (tester avec le Zibo 737) ; diagonales du HAT 2
+  (risque de confusion haut / diagonale) ; FlightGear (prochaine version) ; autres
+  distributions et Wayland.
 - Idée de l'utilisateur : un **utilitaire Linux pour programmer l'écran LCD de la manette des gaz**
   (profils par simulateur), à la place de l'utilitaire Windows de Turtle Beach. Projet séparé.
 - **X-Plane 12** : confirmer que le stick et la manette des gaz gardent leurs réglages après
   plusieurs lancements ; choisir les commandes de l'utilisateur (couche B9 comprise).
 - Autres idées possibles : couches avec d'autres boutons ; support d'un autre stick (valeurs
-  matérielles en dur) ; licence du dépôt.
+  matérielles en dur).
 
 ## 11. Reprendre dans une nouvelle conversation
 

@@ -2,6 +2,8 @@
 
 *English version: [README.en.md](README.en.md)*
 
+Version **0.9.0** (pré-version) – auteur : **iky_tg** – historique : [CHANGELOG.md](CHANGELOG.md) – licence MIT.
+
 Outil Linux qui permet au « chapeau chinois » **HAT 2** du stick
 **Turtle Beach VelocityOne Flightdeck** de déclencher des raccourcis clavier,
 par exemple pour piloter le pilote automatique de **Microsoft Flight Simulator 2020 et 2024**
@@ -39,7 +41,7 @@ envoyées en réseau local (UDP) pour X-Plane 12.
   - *Script* : démarrer / arrêter / redémarrer, lancement automatique à l'ouverture de
     session, option d'icône dans la barre des tâches.
   - *Installation* : installation des composants système en un clic, icône du bureau,
-    export / import des réglages.
+    export / import des réglages, **désinstallation complète** en un clic.
 - **Changement des raccourcis en plein vol** : le script relit le fichier de réglages tout seul,
   sans rien redémarrer et sans toucher au stick.
 - **Icône dans la zone de notification** tant que le script tourne (clic = ouvrir la fenêtre).
@@ -71,6 +73,18 @@ Puis, dans la fenêtre : onglet **Installation** > **Tout installer / réparer**
 (mot de passe demandé une fois). Ensuite : se déconnecter / reconnecter, rebrancher le stick,
 et démarrer le script depuis l'onglet **Script**.
 
+Le journal du script (`~/.cache/hat2-pa.log`) est limité : au-delà de 1 Mo, il est déplacé
+dans `hat2-pa.log.1`.
+
+### Désinstaller
+
+Onglet **Installation** > **Tout désinstaller…** (mot de passe demandé). Sont retirés : le
+lancement automatique, l'icône du bureau, l'entrée du menu, la règle udev
+`70-flightdeck-hat2.rules` et le groupe `flightstick` (et, si la case est cochée, vos réglages et
+le journal). Sont gardés : le dossier de l'outil (à effacer vous-même), le module `uinput` et les
+paquets Python, qui peuvent servir à d'autres programmes. Fermez ensuite votre session et
+rouvrez-la.
+
 Procédure détaillée (y compris la méthode manuelle en terminal) :
 [`REINSTALLATION_HAT2.txt`](REINSTALLATION_HAT2.txt).
 
@@ -80,7 +94,9 @@ Procédure détaillée (y compris la méthode manuelle en terminal) :
 |---|---|
 | `hat2_pa.py` | Le script : lit le HAT 2 (hidraw) et envoie les touches (uinput). |
 | `hat2_pa_config.py` | La fenêtre de réglage, le contrôle du script, l'installation, l'icône de la barre des tâches. |
-| `hat2_i18n.py` | Les traductions : l'outil s'affiche en français ou en anglais selon la langue du système. |
+| `hat2_i18n.py` | Les traductions (l'outil s'affiche en français ou en anglais selon la langue du système) et le numéro de version. |
+| `CHANGELOG.md` | Historique des versions (français / anglais). |
+| `LICENSE` | Licence MIT. |
 | `REINSTALLATION_HAT2.txt` | Procédure complète de réinstallation. |
 | `CONTEXT.md` | Résumé technique pour reprendre le projet (notamment dans une nouvelle conversation avec Claude). |
 
@@ -95,6 +111,7 @@ python3 hat2_pa.py --probe     # montre quel node réagit au HAT 2
 python3 hat2_pa.py --buttons   # trouve où se cache un bouton (ex. B9)
 python3 hat2_pa.py --dry       # affiche les actions sans envoyer de touches
 python3 hat2_pa.py --xp-cmd sim/autopilot/heading_up   # envoie 1 commande à X-Plane (test)
+python3 hat2_pa.py --version   # affiche le numéro de version
 ```
 
 ## Adapter à un autre stick
@@ -118,4 +135,5 @@ Valeurs de ce stick : HAT 2 sur l'interface `input0`, reports de 55 octets, octe
 
 ## Licence
 
-Pas de licence définie pour l'instant : tous droits réservés par défaut.
+[MIT](LICENSE) : chacun peut utiliser, modifier et redistribuer l'outil, à condition de garder
+la mention de copyright et la licence. Fourni « tel quel », sans garantie.

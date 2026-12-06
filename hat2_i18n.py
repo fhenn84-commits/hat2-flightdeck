@@ -11,6 +11,11 @@ Un texte absent de la table s'affiche simplement en français.
 """
 import os
 
+# Numéro de version de l'outil (affiché dans la fenêtre et dans le journal du script).
+# À changer à chaque nouvelle version publiée (et ajouter une ligne dans CHANGELOG.md).
+APP_VERSION = "0.9.0"
+APP_AUTHOR = "iky_tg"          # nom d'auteur public (flightsim.to)
+
 
 def _detect():
     forced = os.environ.get("HAT2_LANG", "").strip()
@@ -85,6 +90,7 @@ EN = {
     "Commande envoyée à X-Plane ({host}, port {port}) : {cmd}":
         "Command sent to X-Plane ({host}, port {port}): {cmd}",
     "Envoi à X-Plane impossible ({exc}).": "Cannot send to X-Plane ({exc}).",
+    "HAT 2 Flightdeck {version} démarré.": "HAT 2 Flightdeck {version} started.",
 
     # ---------------- hat2_pa_config.py (fenêtre) ----------------
     "Haut": "Up", "Bas": "Down", "Gauche": "Left", "Droite": "Right",
@@ -270,4 +276,33 @@ EN = {
     "Ouvrir HAT 2…": "Open HAT 2…",
     "Arrêter le script": "Stop the script",
     "Quitter (icône et fenêtre)": "Quit (icon and window)",
+
+    # ---------------- version, désinstallation ----------------
+    "== Désinstallation des composants système ==": "== Removing system components ==",
+    "Tout désinstaller… (mot de passe demandé)": "Uninstall everything… (password asked)",
+    "Désinstaller HAT 2 de cet ordinateur ?": "Uninstall HAT 2 from this computer?",
+    "Effacer aussi mes réglages (raccourcis) et le journal":
+        "Also delete my settings (shortcuts) and the log",
+    "Script arrêté.\n": "Script stopped.\n",
+    "Seront retirés : le lancement automatique, l'icône du bureau, l'entrée du menu, "
+    "la règle udev du stick et le groupe « {group} ». Le script sera arrêté.\n\n"
+    "Seront gardés : le dossier de HAT 2 (à effacer vous-même ensuite si vous voulez), "
+    "le module uinput et les paquets Python (d'autres programmes peuvent s'en servir), "
+    "et les autres règles udev.":
+        "Will be removed: automatic start, desktop icon, menu entry, the stick udev rule "
+        "and the “{group}” group. The script will be stopped.\n\n"
+        "Will be kept: the HAT 2 folder (delete it yourself afterwards if you wish), "
+        "the uinput module and the Python packages (other programs may use them), "
+        "and the other udev rules.",
+    "\nDésinstallation terminée. Fermez votre session puis rouvrez-la pour qu'elle "
+    "soit complète. Vous pouvez ensuite effacer le dossier {folder}.\n"
+    "Pour réinstaller : relancez hat2_pa_config.py, onglet Installation.\n":
+        "\nUninstall finished. Log out and back in to complete it. You can then delete "
+        "the folder {folder}.\n"
+        "To reinstall: run hat2_pa_config.py again, Installation tab.\n",
+    "Retiré : {path}\n": "Removed: {path}\n",
+    "HAT 2 Flightdeck, version {version} – par {author} – licence MIT":
+        "HAT 2 Flightdeck, version {version} – by {author} – MIT license",
+    "\nLa désinstallation a échoué (code {code}). Lisez les messages ci-dessus.\n":
+        "\nUninstall failed (code {code}). Read the messages above.\n",
 }
