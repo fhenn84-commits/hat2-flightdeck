@@ -45,9 +45,9 @@ simulateur et détection automatique du simulateur lancé.
 - Dossier d'installation local : `~/HAT2` (les **trois** fichiers Python ensemble).
 - Diffusion prévue sur **flightsim.to** → l'outil est bilingue (voir §6, `hat2_i18n.py`).
 - Réglages : `~/.config/hat2-pa/mapping.json` ; journal : `~/.cache/hat2-pa.log`.
-- Compte GitHub : `fhenn84-commits` (dépôt `hat2-flightdeck`). **Nom d'auteur public : `iky_tg`**
+- Compte GitHub : **`iky-tg`** (renommé le 06/12/2026, anciennement `fhenn84-commits` ; GitHub
+  n'accepte pas le tiret bas), dépôt `hat2-flightdeck`. **Nom d'auteur public : `iky_tg`**
   (son nom sur flightsim.to) : c'est lui qui figure dans la licence, les README et la fenêtre.
-  Les adresses GitHub restent `fhenn84-commits` tant que le dépôt n'a pas été renommé/déplacé.
 - Environnement de Claude (sandbox) : **ni GTK ni python3-evdev** → la fenêtre graphique
   ne peut pas y être lancée. On teste la logique avec des bouchons (faux `gi`, faux `evdev`,
   faux stick via un FIFO `mkfifo`) ; **la fenêtre doit être validée par l'utilisateur**.
@@ -280,7 +280,7 @@ bouton « Tout désinstaller… ».
 ## 11. Reprendre dans une nouvelle conversation
 
 1. Donner à Claude le lien brut de ce fichier :
-   `https://raw.githubusercontent.com/fhenn84-commits/hat2-flightdeck/main/CONTEXT.md`
+   `https://raw.githubusercontent.com/iky-tg/hat2-flightdeck/main/CONTEXT.md`
    (ou coller son contenu).
 2. Si une modification du code est demandée, coller le fichier concerné (`hat2_pa.py` ou
    `hat2_pa_config.py`) : Claude renverra des fichiers complets prêts à remplacer dans `~/HAT2`.

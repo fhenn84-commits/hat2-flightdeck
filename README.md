@@ -65,7 +65,7 @@ Une version précédente, lancée en root au démarrage, a fait « disjoncter »
 Prérequis : Linux Mint / Ubuntu avec Python 3 et GTK 3 (installés d'office sur Mint).
 
 ```bash
-git clone https://github.com/fhenn84-commits/hat2-flightdeck.git ~/HAT2
+git clone https://github.com/iky-tg/hat2-flightdeck.git ~/HAT2
 python3 ~/HAT2/hat2_pa_config.py
 ```
 

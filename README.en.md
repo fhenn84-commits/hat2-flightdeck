@@ -67,7 +67,7 @@ An earlier version, started as root at boot, made the stick "trip". Hence:
 Requirements: Linux Mint / Ubuntu with Python 3 and GTK 3 (installed by default on Mint).
 
 ```bash
-git clone https://github.com/fhenn84-commits/hat2-flightdeck.git ~/HAT2
+git clone https://github.com/iky-tg/hat2-flightdeck.git ~/HAT2
 python3 ~/HAT2/hat2_pa_config.py
 ```
 
